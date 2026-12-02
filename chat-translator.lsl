@@ -1,0 +1,850 @@
+// ============================================================
+// Opossum Labs - Local Chat Translator
+// Open source, GPL-3.0 (see LICENSE in the repository).
+//
+// Translates nearby residents' channel-0 chat into your chosen
+// language through LibreTranslate. Works with the official
+// https://libretranslate.com/ service or your own server.
+//
+// - First start: paste your translation server URL (the
+//   official libretranslate.com, your own server, or any
+//   managed LibreTranslate instance), then an API key, or
+//   submit the box blank for keyless operation if your
+//   server allows it.
+// - Server URL and API key are stored in password-protected
+//   linkset data (TRKEY.*), invisible to other scripts and to
+//   inspect, so they survive script resets and inventory round
+//   trips. Touch the object and choose "Server" or "Set Key"
+//   to change them at any time.
+// - Listens to channel 0 (local chat) only, avatars only.
+//   Your own chat is never translated.
+// - Layer-1 heuristics skip lines that are plainly English or
+//   contain no text, so server requests are only spent on lines
+//   that might need translating.
+// - Server-side detection is the final arbiter: if a line turns
+//   out to already be in the target language, the result is
+//   dropped instead of displayed.
+// ============================================================
+
+string OFFICIAL_URL = "https://libretranslate.com/translate";
+string PRODUCT = "Opossum Labs Chat Translator";
+string HELP_CARD = "Opossum Labs Chat Translator Help";
+
+integer BOX_CH  = -731855;   // llTextBox responses
+integer MENU_CH = -731856;   // dialog buttons
+
+// Narrates every send and every silent drop to the owner while
+// TRUE. Toggle from the menu. Defaults off for release use.
+integer DEBUG = FALSE;
+
+// Translations whose detected-language confidence is below
+// this (percent) are dropped on the public channel. Post-fix
+// field data: real foreign lines roll 90-100; wrong-language
+// guesses on languages the server does not model (Creole read
+// as Tagalog 57, French 43) roll 43-57; garbage rolls 11-29.
+// So 60 splits the classes with margin on both sides. Tune
+// with the confidence numbers the debug narration prints.
+integer MIN_CONF = 60;
+
+// llHTTPRequest parameter ids, defined explicitly so the script
+// compiles even where the built-in constants are missing.
+// The API key travels in the JSON body ("api_key" field), the
+// method LibreTranslate's own web UI uses, so no custom
+// Authorization header is needed.
+integer P_METHOD    = 0;
+integer P_MIME      = 1;
+integer P_BODYMAX   = 2;
+
+// Linkset-data storage slots. The Protected variants require
+// this password (baked into this no-modify script) to read,
+// write or delete, so even other scripts added to the linkset
+// cannot pull the key out.
+string STORE_KEY  = "TRKEY.api_key";
+string STORE_URL  = "TRKEY.api_url";
+string STORE_DONE = "TRKEY.setup_done";
+string STORE_PACE = "TRKEY.pace";
+string STORE_QUEUE = "TRKEY.queue";
+string STORE_PASS = "ol-tr-v1";
+
+// ---------- state ----------
+
+key     gOwner;
+string  gKey = "";           // LibreTranslate API key, "" = keyless
+string  gServer = "";        // translate endpoint URL, "" = not chosen yet
+string  gTarget = "en";      // ISO code of the output language
+integer gOn = TRUE;
+integer gBoxHandle = 0;
+integer gMenuHandle = 0;
+integer gAskMode = 0;         // which question a text box is asking
+integer ASK_KEY = 0;
+integer ASK_URL = 1;
+integer gPace = 2;            // seconds between requests, ~30/min
+integer gQueue = 3;           // max in-flight requests
+key     gTestReq = NULL_KEY;
+list    gReq = [];           // in-flight HTTP request ids
+list    gWho = [];           // speaker name per in-flight request
+list    gMsg = [];           // original text per in-flight request
+list    gPriv = [];          // owner-only display flag per request
+list    gRet = [];            // already-rerolled flag per request
+integer gLastSend = 0;       // unix time of last outgoing request
+
+// One hit from this list means "already English" when the
+// target language is English. Single most common words only.
+string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did dont cant wont should would could not no me my mine our ours we us they them he she his her hers there here with for from about just like love know think get got go going goes come came back now then than so very really oh hey hi ok okay yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
+
+// Lone words worth posting publicly even though lone words are
+// normally shown to the owner only: the universal replies and
+// courtesies ("si", "oui", "gracias"). Pad with spaces and
+// match whole-word, like ENGLISH_MARKERS.
+string REPLY_WORDS = " si ja da oui hai nein nyet hola adios ciao danke gracias merci bitte salut grazie prego";
+
+list LANGS = ["English","Spanish","French","German","Portuguese","Italian","Japanese","Russian","Dutch","Polish"];
+list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
+
+// ---------- helpers ----------
+
+string hex4(integer v)
+{
+    string h = "0123456789abcdef";
+    string r = "";
+    integer i;
+    for (i = 12; i >= 0; i -= 4)
+    {
+        integer d = (v >> i) & 0xF;
+        r += llGetSubString(h, d, d);
+    }
+    return r;
+}
+
+// JSON string escaper. Every character outside printable ASCII
+// is sent as a \uXXXX escape so the request body is pure ASCII
+// on the wire: field testing showed llHTTPRequest mangles
+// non-ASCII body text (accented input arrived corrupted and
+// the model translated garbage), while the server decodes JSON
+// escapes itself, so nothing non-ASCII ever crosses the
+// transport. Worst case stays under the 2048-byte body cap:
+// 254 chars x 6 bytes = 1524.
+string jsonEsc(string s)
+{
+    string out = "";
+    integer len = llStringLength(s);
+    integer i;
+    for (i = 0; i < len; i++)
+    {
+        integer c = llOrd(s, i);
+        if (c == 0x5C) out += "\\\\";           // backslash
+        else if (c == 0x22) out += "\\\"";      // quote
+        else if (c == 0x0A) out += "\\n";
+        else if (c == 0x0D) out += "\\r";
+        else if (c == 0x09) out += "\\t";
+        else if (c < 0x20 || c > 0x7E) out += "\\u" + hex4(c);
+        else out += llGetSubString(s, i, i);
+    }
+    return out;
+}
+
+// Accepts LibreTranslate's auto-generated UUID-style key
+// (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) or a raw hex key.
+integer validKey(string k)
+{
+    string compact = llDumpList2String(llParseString2List(k, ["-"], []), "");
+    integer n = llStringLength(compact);
+    if (n != 32 && n != 64) return FALSE;
+    string hex = "0123456789abcdef";
+    integer i;
+    for (i = 0; i < n; i++)
+    {
+        if (llSubStringIndex(hex, llGetSubString(compact, i, i)) < 0) return FALSE;
+    }
+    return TRUE;
+}
+
+// Checks a pasted server URL and normalizes it: the /translate
+// endpoint is appended if the user gave a bare host.
+string normalizeUrl(string u)
+{
+    u = llStringTrim(u, STRING_TRIM);
+    if (llStringLength(u) < 10) return "";
+    if (llGetSubString(u, 0, 7) != "https://" &&
+        llGetSubString(u, 0, 6) != "http://") return "";
+    if (llGetSubString(u, llStringLength(u) - 1, llStringLength(u) - 1) == "/")
+        u = llGetSubString(u, 0, llStringLength(u) - 2);
+    if (llGetSubString(u, -10, -1) != "/translate") u += "/translate";
+    return u;
+}
+
+// The response path re-encodes UTF-8 bytes as Latin-1: "naïve"
+// arrives as "naÃ¯ve" and an en dash (E2 80 93) arrives as "â"
+// plus two invisible control chars. This rebuilds any valid
+// multibyte sequence (2-4 byte UTF-8 shapes) back into real
+// characters, including surrogate pairs for astral output like
+// emoji. It only fires on a lead byte followed by continuation
+// bytes (0x80-0xBF), which clean text almost never contains.
+string repairMojibake(string s)
+{
+    integer len = llStringLength(s);
+    integer i;
+    for (i = 0; i < len; i++)
+    {
+        if (llOrd(s, i) >= 0x80) break;      // needs repair
+    }
+    if (i >= len) return s;                  // pure ASCII
+    string out = "";
+    i = 0;
+    while (i < len)
+    {
+        integer c = llOrd(s, i);
+        integer nb = 0;
+        integer cp = 0;
+        if (c >= 0xC2 && c <= 0xDF) { nb = 1; cp = c - 0xC0; }
+        else if (c >= 0xE0 && c <= 0xEF) { nb = 2; cp = c - 0xE0; }
+        else if (c >= 0xF0 && c <= 0xF4) { nb = 3; cp = c - 0xF0; }
+        integer used = 0;
+        if (nb > 0)
+        {
+            integer ok = TRUE;
+            integer j;
+            for (j = 1; j <= nb; j++)
+            {
+                if (i + j >= len) ok = FALSE;
+                else
+                {
+                    integer d = llOrd(s, i + j);
+                    if (d < 0x80 || d > 0xBF) ok = FALSE;
+                    cp = (cp << 6) | (d & 0x3F);
+                }
+            }
+            if (ok)
+            {
+                if (cp <= 0xFFFF) out += llChar(cp);
+                else
+                {
+                    cp -= 0x10000;
+                    out += llChar(0xD800 + (cp >> 10)) +
+                        llChar(0xDC00 + (cp & 0x3FF));
+                }
+                used = nb + 1;
+            }
+        }
+        if (used == 0)
+        {
+            out += llGetSubString(s, i, i);
+            used = 1;
+        }
+        i += used;
+    }
+    return out;
+}
+
+// Layer 1: decide, with zero requests, whether a line is worth
+// sending to the server at all.
+// Returns 0 = skip, 1 = show publicly, 2 = show owner-only.
+// Lone pure-ASCII words ("treee", "Hjorf") are translated but
+// shown to the owner only: field logs show the detector reports
+// 100.0 confidence on such nonsense, so no threshold can catch
+// it, while single-word content in native script (non-ASCII)
+// returns 1 and posts publicly.
+integer needsTranslation(string msg)
+{
+    msg = llStringTrim(llToLower(msg), STRING_TRIM);
+    integer len = llStringLength(msg);
+    // universal replies post publicly even though they are lone
+    // (and often two-letter) words
+    if (llSubStringIndex(REPLY_WORDS, " " + msg + " ") >= 0) return 1;
+    if (len < 2) return 0;
+    if (len > 254)
+    {
+        msg = llGetSubString(msg, 0, 253);
+        len = 254;
+    }
+
+    integer i;
+    integer letters = 0;
+    integer foreign = FALSE;
+    integer vowels = FALSE;
+    for (i = 0; i < len; i++)
+    {
+        integer c = llOrd(msg, i);
+        if (c > 127)
+        {
+            // letter-like non-ASCII counts as foreign; symbols,
+            // punctuation, hearts, emoji and surrogate pairs do not
+            if (c < 0x2000 || c > 0x2BFF)
+            {
+                if (c < 0xD800 || c > 0xDFFF)
+                {
+                    if (c < 0xFE00 || c > 0xFEFF) foreign = TRUE;
+                }
+            }
+        }
+        else if (c >= 97 && c <= 122)
+        {
+            letters++;
+            if (llSubStringIndex("aeiouy", llGetSubString(msg, i, i)) >= 0)
+                vowels = TRUE;
+        }
+    }
+    if (foreign) return 1;            // accents, CJK, Cyrillic: never English
+    if (letters < 3) return 0;        // ":O", "xD", lone letters, pure emoji
+    if (!vowels) return 0;            // emote noise: pffft, brrr, thx
+
+    list words = llParseString2List(msg,
+        [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"], []);
+    integer n = llGetListLength(words);
+    // Plain ASCII with an English target: skip obvious English.
+    // Two unambiguous marker hits are required, and the words
+    // English shares with Dutch/German ("is was in of") do not
+    // count toward them: those appear in real Dutch and German
+    // lines, and counting them was killing those lines. True
+    // English chat carries several unambiguous markers at once;
+    // weak lines go to the server, which drops real English
+    // with high confidence.
+    if (gTarget == "en")
+    {
+        // lone English marker words ("lol", "ok", "what") carry
+        // no translation value: they always detect as English
+        // and drop, after wasting a request slot. Skipping them
+        // up front also keeps busy-room pacing from spending
+        // its budget on them instead of real foreign lines.
+        if (n == 1 &&
+            llSubStringIndex(" " + ENGLISH_MARKERS + " ",
+                " " + llList2String(words, 0) + " ") >= 0)
+            return 0;
+        integer hits = 0;
+        for (i = 0; i < n && hits < 2; i++)
+        {
+            string w = llList2String(words, i);
+            if (llStringLength(w) > 0 &&
+                llSubStringIndex(" " + ENGLISH_MARKERS + " ", " " + w + " ") >= 0)
+            {
+                if (llSubStringIndex(" is was in of ", " " + w + " ") < 0)
+                    hits++;
+            }
+        }
+        if (hits >= 2) return 0;
+    }
+    if (n == 1) return 2;             // lone ASCII word: owner-only display
+    return 1;
+}
+
+// ---------- UI ----------
+
+string keyState()
+{
+    if (gKey == "") return "none (keyless)";
+    return "set";
+}
+
+askKey()
+{
+    gAskMode = ASK_KEY;
+    llListenRemove(gBoxHandle);
+    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    llTextBox(gOwner,
+        "Paste your LibreTranslate API key, or submit the box blank (or type none) if your server needs no key:",
+        BOX_CH);
+    llSetTimerEvent(120.0);
+}
+
+askUrl()
+{
+    gAskMode = ASK_URL;
+    llListenRemove(gBoxHandle);
+    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    llTextBox(gOwner,
+        "Enter your LibreTranslate server URL, e.g. " + OFFICIAL_URL +
+        " or https://example.com:5000 (the /translate part is added for you)",
+        BOX_CH);
+    llSetTimerEvent(120.0);
+}
+
+saveServer(string url)
+{
+    gServer = url;
+    llLinksetDataWriteProtected(STORE_URL, gServer, STORE_PASS);
+    llOwnerSay("Server set to " + gServer);
+    llOwnerSay("Now the API key. Submit it blank if your server needs none.");
+    askKey();
+}
+
+mainMenu()
+{
+    llListenRemove(gMenuHandle);
+    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+    string on = "ON";
+    if (!gOn) on = "OFF";
+    integer ti = llListFindList(CODES, [gTarget]);
+    string lang = "English";
+    if (ti >= 0) lang = llList2String(LANGS, ti);
+    string srv = gServer;
+    if (srv == "") srv = "not set";
+    llDialog(gOwner,
+        PRODUCT + "\n\nStatus: " + on +
+        "\nTarget language: " + lang +
+        "\nServer: " + srv +
+        "\nAPI key: " + keyState() +
+        "\nLimits: 1 line/" + (string)gPace + "s, queue " + (string)gQueue +
+        "\nDebug: " + (string)DEBUG +
+        "\n\nTranslating: nearby residents' local chat.",
+        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Clear Key", "Help"], MENU_CH);
+}
+
+targetMenu()
+{
+    llListenRemove(gMenuHandle);
+    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+    list buttons = LANGS + ["Back"];
+    llDialog(gOwner, "Translate incoming chat into which language?", buttons, MENU_CH);
+}
+
+limitsMenu()
+{
+    llListenRemove(gMenuHandle);
+    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+    llDialog(gOwner,
+        "Request limits protect your API budget.\n" +
+        "Current: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".\n\n" +
+        "60/min suits high-tier keys, but bursts can hit the region HTTP throttle and get dropped.",
+        ["30/min", "60/min", "Back"], MENU_CH);
+}
+
+setLimits(integer pace, integer queue)
+{
+    gPace = pace;
+    gQueue = queue;
+    llLinksetDataWriteProtected(STORE_PACE, (string)gPace, STORE_PASS);
+    llLinksetDataWriteProtected(STORE_QUEUE, (string)gQueue, STORE_PASS);
+    llOwnerSay("Limits set: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".");
+}
+
+help()
+{
+    // the full guide notecard if the creator stocked it in the prim
+    if (llGetInventoryType(HELP_CARD) == INVENTORY_NOTECARD)
+    {
+        llGiveInventory(gOwner, HELP_CARD);
+        llOwnerSay("Check the notecard that just opened for the full guide.");
+        return;
+    }
+    llOwnerSay("Opossum Labs Chat Translator:\n" +
+        "- Touch the object for the menu.\n" +
+        "- Server: enter your translation server URL: the official libretranslate.com, your own self-hosted server, or any managed LibreTranslate instance.\n" +
+        "- Set Key: enter or replace your API key, or submit blank for keyless operation on your own server.\n" +
+        "- Clear Key: erase the stored key (use before selling or gifting this unit).\n" +
+        "- Target: pick the language foreign chat is translated into.\n" +
+        "- On/Off: pause or resume translating.\n" +
+        "- Limits: request pacing and queue size. Raise to 60/min if your key and server allow it.\n" +
+        "- Debug: show or hide the owner-only narration of sends and drops.\n" +
+        "- Only nearby residents' channel 0 chat is translated. Your own chat is ignored.\n" +
+        "- Lines that are already in the target language are not shown.\n" +
+        "- Lone words are translated but shown to the owner only (common replies like si/oui/gracias post publicly).\n" +
+        "- Translations are said in local chat as: [xx > yy] Name: text");
+}
+
+// ---------- server ----------
+
+// debug view of a request body, with the API key masked out so
+// debug logs can be shared without leaking the key
+string maskedBody(string body)
+{
+    if (gKey == "") return body;
+    return llDumpList2String(llParseStringKeepNulls(body, [gKey], []), "[key]");
+}
+
+testKey()
+{
+    if (gServer == "") return;
+    string body = "{\"q\":\"hello\",\"source\":\"auto\",\"target\":\"" +
+        gTarget + "\",\"format\":\"text\"";
+    if (gKey != "") body += ",\"api_key\":\"" + gKey + "\"";
+    body += "}";
+    if (DEBUG) llOwnerSay("[debug] api test: " + maskedBody(body));
+    gTestReq = llHTTPRequest(gServer,
+        [P_METHOD, "POST",
+         P_MIME, "application/json",
+         P_BODYMAX, 16384], body);
+}
+
+sendTranslation(string name, string msg, integer priv, integer retry)
+{
+    integer now = llGetUnixTime();
+    // global pacing; a reroll is the second half of the same
+    // line, not a new send, so it is exempt
+    if (!retry && now - gLastSend < gPace)
+    {
+        if (DEBUG) llOwnerSay("[debug] pacing skip: " + msg);
+        return;
+    }
+    if (llGetListLength(gReq) >= gQueue)           // queue depth cap
+    {
+        if (DEBUG) llOwnerSay("[debug] queue skip: " + msg);
+        return;
+    }
+    gLastSend = now;
+    if (DEBUG) llOwnerSay("[debug] sending" +
+        llList2String(["", " (owner-only)"], priv) +
+        llList2String(["", " (reroll)"], retry) + ": " + msg);
+    string body = "{\"q\":\"" + jsonEsc(msg) +
+        "\",\"source\":\"auto\",\"target\":\"" + gTarget +
+        "\",\"format\":\"text\"";
+    if (gKey != "") body += ",\"api_key\":\"" + gKey + "\"";
+    body += "}";
+    if (DEBUG) llOwnerSay("[debug] api: " + maskedBody(body));
+    key req = llHTTPRequest(gServer,
+        [P_METHOD, "POST",
+         P_MIME, "application/json",
+         P_BODYMAX, 16384], body);
+    if (req == NULL_KEY)                           // sim-side HTTP throttle
+    {
+        if (DEBUG) llOwnerSay("[debug] request throttled by region: " + msg);
+        return;
+    }
+    gReq += [req];
+    gWho += [name];
+    gMsg += [msg];
+    gPriv += [priv];
+    gRet += [retry];
+}
+
+handleResponse(key id, integer status, string body)
+{
+    if (id == gTestReq)
+    {
+        gTestReq = NULL_KEY;
+        if (status == 200)
+        {
+            if (gKey == "") llOwnerSay("Server works without a key. Translator is ready.");
+            else llOwnerSay("API key works. Translator is ready.");
+        }
+        else if (status == 401 || status == 403)
+        {
+            if (gKey == "") llOwnerSay("This server requires an API key. Touch me and choose Set Key.");
+            else llOwnerSay("The server rejected that key. Use Set Key to try another.");
+        }
+        else llOwnerSay("Server test failed, server said " + (string)status + ". Check the server address and that it is running.");
+        return;
+    }
+
+    integer idx = llListFindList(gReq, [id]);
+    if (idx < 0) return;
+    string name = llList2String(gWho, idx);
+    string orig = llList2String(gMsg, idx);
+    integer priv = llList2Integer(gPriv, idx);
+    integer retry = llList2Integer(gRet, idx);
+    gReq = llDeleteSubList(gReq, idx, idx);
+    gWho = llDeleteSubList(gWho, idx, idx);
+    gMsg = llDeleteSubList(gMsg, idx, idx);
+    gPriv = llDeleteSubList(gPriv, idx, idx);
+    gRet = llDeleteSubList(gRet, idx, idx);
+
+    if (status == 429)
+    {
+        llOwnerSay("Translator: server rate limit hit, some chat was skipped.");
+        return;
+    }
+    if (status != 200)
+    {
+        llOwnerSay("Translator: server error " + (string)status + ".");
+        return;
+    }
+    string txt = llJsonGetValue(body, ["translatedText"]);
+    if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
+    {
+        llOwnerSay("Translator: unexpected server response.");
+        return;
+    }
+    string det = llJsonGetValue(body, ["detectedLanguage", "language"]);
+    string conf = llJsonGetValue(body, ["detectedLanguage", "confidence"]);
+    // the server reports confidence as a percent (0-100)
+    float cf = -1.0;
+    if (conf != JSON_INVALID && conf != JSON_NULL && conf != "") cf = (float)conf;
+    if (det == gTarget || det == "en")             // already target/English
+    {
+        // detection is non-deterministic: the same sentence can
+        // roll "en (4.0)" once and "es (45)" the next time, so a
+        // low-confidence same-language verdict is not a verdict.
+        // Ask once more before giving up on the line.
+        if (cf >= 0.0 && cf < MIN_CONF && !retry)
+        {
+            if (DEBUG) llOwnerSay("[debug] unsure detection (" + det +
+                " " + conf + "), rolling again: " + orig);
+            sendTranslation(name, orig, priv, TRUE);
+            return;
+        }
+        if (DEBUG) llOwnerSay("[debug] dropped, " + det + " (" +
+            conf + "): " + orig);
+        return;
+    }
+    // the detector is not sure what language this is, and unsure
+    // guesses on nonsense produce garbage translations, so
+    // low-confidence lines are dropped. Owner-only (lone-word)
+    // lines are exempt: their only audience already opted into
+    // seeing them, and field data shows real ambiguous lines
+    // ("naïve café") can roll confidences this low.
+    if (!priv && cf >= 0.0 && cf < MIN_CONF)
+    {
+        if (DEBUG) llOwnerSay("[debug] dropped, low confidence " + det +
+            " (" + conf + "): " + orig);
+        return;
+    }
+    // undo the server's Latin-1 re-encoding of accented text
+    txt = repairMojibake(txt);
+    // nothing changed: the detector guessed a language for a word
+    // it did not actually know ("teehee" etc.), so drop it
+    if (llStringTrim(llToLower(txt), STRING_TRIM) ==
+        llStringTrim(llToLower(orig), STRING_TRIM))
+    {
+        if (DEBUG) llOwnerSay("[debug] dropped, no-op translation: " + orig);
+        return;
+    }
+    // a mostly-echoed "translation" means the model did not
+    // know the language: unsupported languages (Haitian Creole
+    // read as Tagalog at 57) come back with most words copied.
+    // Real translations echo little besides names, so drop lines
+    // where more than half the input words appear in the output
+    // unchanged.
+    list iw = llParseString2List(llToLower(orig),
+        [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"], []);
+    list ow = llParseString2List(llToLower(txt),
+        [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"], []);
+    integer iw_n = llGetListLength(iw);
+    integer hits = 0;
+    integer k;
+    for (k = 0; k < iw_n; k++)
+    {
+        if (llListFindList(ow, [llList2String(iw, k)]) >= 0) hits++;
+    }
+    if (iw_n > 1 && hits * 2 > iw_n)
+    {
+        if (DEBUG) llOwnerSay("[debug] dropped, untranslatable: " + orig);
+        return;
+    }
+    if (DEBUG) llOwnerSay("[debug] show " + det + " (" + conf + "): " + orig);
+    if (priv)
+        llOwnerSay("[" + det + " > " + gTarget + "] " + name + ": " + txt +
+            " (single word, shown to you only)");
+    else
+        llSay(0, "[" + det + " > " + gTarget + "] " + name + ": " + txt);
+}
+
+// ---------- events ----------
+
+default
+{
+    state_entry()
+    {
+        gOwner = llGetOwner();
+        llListen(0, "", NULL_KEY, "");            // channel 0 only
+        string k = llLinksetDataReadProtected(STORE_KEY, STORE_PASS);
+        if (validKey(k)) gKey = k;
+        else gKey = "";
+        string u = llLinksetDataReadProtected(STORE_URL, STORE_PASS);
+        if (llStringLength(u) > 10) gServer = u;
+        string p = llLinksetDataReadProtected(STORE_PACE, STORE_PASS);
+        if (p != "") gPace = llList2Integer([p], 0);
+        if (gPace < 1) gPace = 2;
+        string q = llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
+        if (q != "") gQueue = llList2Integer([q], 0);
+        if (gQueue < 1) gQueue = 3;
+        string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
+        if (done != "1" || gServer == "")
+        {
+            llOwnerSay("First-time setup: enter your translation server URL. If you are new to LibreTranslate, open the \"" +
+                HELP_CARD + "\" notecard in my contents first.");
+            askUrl();
+        }
+        else
+        {
+            llOwnerSay(PRODUCT + " ready. Touch me for options.");
+        }
+    }
+
+    on_rez(integer param)
+    {
+        llResetScript();
+    }
+
+    changed(integer change)
+    {
+        if (change & CHANGED_OWNER)
+        {
+            // never hand the previous owner's server or key to a
+            // new owner; the wizard starts fresh for them
+            llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_URL, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_DONE, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_PACE, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
+            llResetScript();
+        }
+        if (change & CHANGED_INVENTORY) llResetScript();
+    }
+
+    touch_start(integer total)
+    {
+        if (llDetectedKey(0) == gOwner) mainMenu();
+    }
+
+    timer()
+    {
+        llSetTimerEvent(0.0);
+        if (gBoxHandle)
+        {
+            llListenRemove(gBoxHandle);
+            gBoxHandle = 0;
+            llOwnerSay("Entry timed out. Touch me and choose Server or Set Key when ready.");
+        }
+    }
+
+    listen(integer chan, string name, key id, string msg)
+    {
+        if (id != gOwner)
+        {
+            if (chan != 0) return;                        // UI is owner-only
+            if (!gOn || gServer == "") return;            // keyless is allowed
+            if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
+            string speaker = llGetDisplayName(id);
+            if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
+            if (speaker == "") speaker = "Someone";
+            // chat-relay lines carry an English prefix
+            // ("[Discord] DarthBunny : hello") that pollutes
+            // language detection for the real message. Strip it
+            // before deciding and credit the relayed sender.
+            if (llGetSubString(msg, 0, 0) == "[")
+            {
+                integer rb = llSubStringIndex(msg, "]");
+                if (rb > 0)
+                {
+                    integer rc = llSubStringIndex(msg, " : ");
+                    if (rc > rb)
+                    {
+                        string relay = llStringTrim(
+                            llGetSubString(msg, rb + 2, rc - 1), STRING_TRIM);
+                        if (llStringLength(relay) > 0) speaker = relay + " (Discord)";
+                        msg = llStringTrim(llGetSubString(msg, rc + 3, -1), STRING_TRIM);
+                    }
+                }
+            }
+            integer v = needsTranslation(msg);
+            if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE);
+            else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
+            return;
+        }
+
+        if (chan == BOX_CH)
+        {
+            llListenRemove(gBoxHandle);
+            gBoxHandle = 0;
+            llSetTimerEvent(0.0);
+            if (gAskMode == ASK_URL)
+            {
+                string u = normalizeUrl(msg);
+                if (u == "")
+                {
+                    llOwnerSay("That does not look like a server URL. It must start with http:// or https://.");
+                    askUrl();
+                    return;
+                }
+                saveServer(u);
+                return;
+            }
+            string k = llStringTrim(msg, STRING_TRIM);
+            if (k == "" || llToLower(k) == "none")
+            {
+                // keyless operation: some self-hosted servers need no key
+                llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
+                gKey = "";
+                llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
+                llOwnerSay("No key it is. Testing the server...");
+                testKey();
+                return;
+            }
+            if (!validKey(k))
+            {
+                llOwnerSay("That does not look like a valid API key. Try Set Key again.");
+                return;
+            }
+            gKey = k;
+            llLinksetDataWriteProtected(STORE_KEY, gKey, STORE_PASS);
+            llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
+            llOwnerSay("API key saved. Testing it...");
+            testKey();
+            return;
+        }
+
+        if (chan == MENU_CH)
+        {
+            if (msg == "Target")
+            {
+                targetMenu();
+                return;
+            }
+            if (msg == "Set Key")
+            {
+                askKey();
+                return;
+            }
+            if (msg == "Server")
+            {
+                askUrl();
+                return;
+            }
+            if (msg == "Limits")
+            {
+                limitsMenu();
+                return;
+            }
+            if (msg == "30/min")
+            {
+                setLimits(2, 3);
+            }
+            else if (msg == "60/min")
+            {
+                setLimits(1, 6);
+            }
+            if (msg == "Help")
+            {
+                help();
+                return;
+            }
+            if (msg == "Back")
+            {
+                mainMenu();
+                return;
+            }
+            if (msg == "On/Off")
+            {
+                gOn = !gOn;
+                if (gOn) llOwnerSay("Translating enabled.");
+                else llOwnerSay("Translating paused.");
+            }
+            else if (msg == "Clear Key")
+            {
+                llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
+                gKey = "";
+                llOwnerSay("API key cleared. Touch me and choose Set Key to enter one.");
+            }
+            else if (msg == "Debug")
+            {
+                DEBUG = !DEBUG;
+                if (DEBUG) llOwnerSay("Debug narration on.");
+                else llOwnerSay("Debug narration off.");
+            }
+            else
+            {
+                integer li = llListFindList(LANGS, [msg]);
+                if (li >= 0)
+                {
+                    gTarget = llList2String(CODES, li);
+                    llOwnerSay("Translations now target " + msg + ".");
+                }
+            }
+            mainMenu();
+        }
+    }
+
+    http_response(key id, integer status, list meta, string body)
+    {
+        handleResponse(id, status, body);
+    }
+}
