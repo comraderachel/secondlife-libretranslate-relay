@@ -62,6 +62,7 @@ The storage password in the script (STORE_PASS, default "ol-tr-v1") is only a pl
 
 ## Versioning
 
+Versions below 1.0.0 are beta: the feature set is complete but individual behaviors may still change as field testing continues. 1.0.0 will mark the first stable release.
 The script carries a VERSION constant, shown in the touch menu and in the startup message. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to chat-translator.lsl, so replacing the script inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions).
 
 ## License
