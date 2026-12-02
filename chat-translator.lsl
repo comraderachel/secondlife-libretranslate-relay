@@ -101,6 +101,15 @@ string ENGLISH_MARKERS = " the a an i you your it its is are was were am been th
 // match whole-word, like ENGLISH_MARKERS.
 string REPLY_WORDS = " si ja da oui hai nein nyet hola adios ciao danke gracias merci bitte salut grazie prego";
 
+// Words that are not English but are very common in languages
+// the server supports (Scandinavian, German, Dutch, and
+// plain-ASCII Spanish/French/Italian). One hit on a multi-word
+// line overrides the English-marker skip: the line is probably
+// not English, so the server should judge it. Words that are
+// also English ("hat", "die", "men", "son", "for", "at") are
+// deliberately left out.
+string FOREIGN_HINTS = " que el la un una es por para pero muy como esto je tu il elle nous pas est avec mais che di sono molto bene ist nicht ich und der das ein eine mit wie auch noch dann sehr wenn og jeg det som med til ikke kan vil eller hva wat niet een maar dat wat";
+
 list LANGS = ["English","Spanish","French","German","Portuguese","Italian","Japanese","Russian","Dutch","Polish"];
 list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
 
@@ -313,6 +322,21 @@ integer needsTranslation(string msg)
             llSubStringIndex(" " + ENGLISH_MARKERS + " ",
                 " " + llList2String(words, 0) + " ") >= 0)
             return 0;
+        // foreign hints: a word that is common in another
+        // supported language and never English means the line
+        // is probably not English. Stand the marker skip down
+        // and let the server decide. This rescues the marker
+        // overlap with Dutch, German, Scandinavian, and
+        // plain-ASCII Romance lines ("no me gusta" class).
+        integer hint = FALSE;
+        for (i = 0; i < n && !hint; i++)
+        {
+            string w = llList2String(words, i);
+            if (llStringLength(w) > 0 &&
+                llSubStringIndex(" " + FOREIGN_HINTS + " ", " " + w + " ") >= 0)
+                hint = TRUE;
+        }
+        if (hint && n > 1) return 1;
         integer hits = 0;
         for (i = 0; i < n && hits < 2; i++)
         {
