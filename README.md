@@ -56,6 +56,10 @@ The script was tuned on live field logs from a working venue. In order, cheaply 
 
 Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Opossum Labs. If you build your own product from this script, do not use the Opossum Labs name, branding, or product naming: rename your object (the script uses the object's own name) and ship your own Translator Help notecard. The GPL-3.0 license lets you use, modify, and distribute the code; CC BY 4.0 lets you reuse the guide text with attribution.
 
+## Security note
+
+The storage password in the script (STORE_PASS, default "ol-tr-v1") is only a placeholder. Before deploying the script in any linkset that contains more than one script, ideally change it to your own custom value: the default is public in this repository, so any script written against this project knows it. If this script is the only script in the linkset, this is likely no problem at all, since no other script can read its linkset data. For completeness: any script with modify rights on the object could read a mod-perm script's source, so treat the API key as visible to anything you give modify rights to, and revoke a key you suspect has leaked.
+
 ## License
 
 - Code (chat-translator.lsl): GPL-3.0, see LICENSE.
