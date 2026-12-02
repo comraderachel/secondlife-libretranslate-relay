@@ -15,6 +15,10 @@ It can sit rezzed at a location (a venue box for everyone
 nearby) or work as a personal device. Your own chat is never
 translated. Lines already in your target language are skipped.
 
+This device must be owned by an avatar. If it is deeded to a
+group it says so in local chat once and stays silent; take it
+back into personal ownership to use it.
+
 =====================================================
 
 FIRST SETUP (SERVER)
