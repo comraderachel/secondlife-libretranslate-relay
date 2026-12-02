@@ -693,6 +693,17 @@ default
     state_entry()
     {
         gOwner = llGetOwner();
+        // group-deed guard: when deeded, the owner key is the
+        // group's, so the menu, setup text boxes and all owner
+        // notices would target a non-avatar and vanish. Say so
+        // once in local chat and stay inert instead. Group mode
+        // with admin permission lists is on the roadmap.
+        list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
+        if (llList2Key(own, 0) == llList2Key(own, 1))
+        {
+            llSay(0, llGetObjectName() + ": this device does not function when deeded to a group. Take it back into personal ownership to configure it.");
+            return;
+        }
         llListen(0, "", NULL_KEY, "");            // channel 0 only
         string k = llLinksetDataReadProtected(STORE_KEY, STORE_PASS);
         if (validKey(k)) gKey = k;
