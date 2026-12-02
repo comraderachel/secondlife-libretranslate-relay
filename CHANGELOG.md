@@ -19,6 +19,7 @@ Initial public beta, distilled from six live field-test sessions in a working ve
 - Discord-style relay prefix stripping, with the relayed sender credited in the translation tag.
 - Request pacing (30/min default, 60/min option), queue cap, and a latched public rate-limit announcement with recovery notice.
 - Touch menu: On/Off, Target (10 languages), Server, Set Key, Limits, Debug, Clear Key, Help; debug narration with the API key masked; version shown in menu and startup.
+- Group-deed guard: deeded objects are detected and announced in local chat instead of failing silently.
 - Help notecard text (CC BY 4.0) and this README.
 
 ### Known issues
