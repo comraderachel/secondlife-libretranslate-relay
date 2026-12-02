@@ -88,6 +88,7 @@ list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
 list    gPriv = [];          // owner-only display flag per request
 list    gRet = [];            // already-rerolled flag per request
+list    gSrc = [];            // speaker's shared viewer language per request
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
 
@@ -491,7 +492,7 @@ testKey()
          P_BODYMAX, 16384], body);
 }
 
-sendTranslation(string name, string msg, integer priv, integer retry)
+sendTranslation(string name, string msg, integer priv, integer retry, string slang)
 {
     integer now = llGetUnixTime();
     // global pacing; a reroll is the second half of the same
@@ -510,8 +511,12 @@ sendTranslation(string name, string msg, integer priv, integer retry)
     if (DEBUG) llOwnerSay("[debug] sending" +
         llList2String(["", " (owner-only)"], priv) +
         llList2String(["", " (reroll)"], retry) + ": " + msg);
+    // explicit source only when the speaker shared a language we
+    // target; otherwise let the server auto-detect
+    string source = slang;
+    if (llListFindList(CODES, [source]) < 0) source = "auto";
     string body = "{\"q\":\"" + jsonEsc(msg) +
-        "\",\"source\":\"auto\",\"target\":\"" + gTarget +
+        "\",\"source\":\"" + source + "\",\"target\":\"" + gTarget +
         "\",\"format\":\"text\"";
     if (gKey != "") body += ",\"api_key\":\"" + gKey + "\"";
     body += "}";
@@ -530,6 +535,7 @@ sendTranslation(string name, string msg, integer priv, integer retry)
     gMsg += [msg];
     gPriv += [priv];
     gRet += [retry];
+    gSrc += [slang];
 }
 
 handleResponse(key id, integer status, string body)
@@ -557,11 +563,13 @@ handleResponse(key id, integer status, string body)
     string orig = llList2String(gMsg, idx);
     integer priv = llList2Integer(gPriv, idx);
     integer retry = llList2Integer(gRet, idx);
+    string slang = llList2String(gSrc, idx);
     gReq = llDeleteSubList(gReq, idx, idx);
     gWho = llDeleteSubList(gWho, idx, idx);
     gMsg = llDeleteSubList(gMsg, idx, idx);
     gPriv = llDeleteSubList(gPriv, idx, idx);
     gRet = llDeleteSubList(gRet, idx, idx);
+    gSrc = llDeleteSubList(gSrc, idx, idx);
 
     if (status == 429)
     {
@@ -602,12 +610,22 @@ handleResponse(key id, integer status, string body)
         // detection is non-deterministic: the same sentence can
         // roll "en (4.0)" once and "es (45)" the next time, so a
         // low-confidence same-language verdict is not a verdict.
-        // Ask once more before giving up on the line.
+        // The speaker's shared viewer language breaks the tie:
+        // a known language the detector missed gets one retry
+        // with that source forced, anything else rerolls auto.
         if (cf >= 0.0 && cf < MIN_CONF && !retry)
         {
+            if (slang != "" && slang != det &&
+                llListFindList(CODES, [slang]) >= 0)
+            {
+                if (DEBUG) llOwnerSay("[debug] unsure detection (" + det +
+                    " " + conf + "), retrying with source " + slang + ": " + orig);
+                sendTranslation(name, orig, priv, TRUE, slang);
+                return;
+            }
             if (DEBUG) llOwnerSay("[debug] unsure detection (" + det +
                 " " + conf + "), rolling again: " + orig);
-            sendTranslation(name, orig, priv, TRUE);
+            sendTranslation(name, orig, priv, TRUE, "");
             return;
         }
         if (DEBUG) llOwnerSay("[debug] dropped, " + det + " (" +
@@ -765,7 +783,9 @@ default
                 }
             }
             integer v = needsTranslation(msg);
-            if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE);
+            // the speaker's shared viewer language, if any, rides
+            // along to break unsure-detection ties
+            if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE, llGetAgentLanguage(id));
             else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
             return;
         }
