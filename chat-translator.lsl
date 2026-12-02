@@ -28,7 +28,7 @@
 
 string OFFICIAL_URL = "https://libretranslate.com/translate";
 string PRODUCT = "Opossum Labs Chat Translator";
-string HELP_CARD = "Opossum Labs Chat Translator Help";
+string HELP_CARD = "Translator Help";
 
 integer BOX_CH  = -731855;   // llTextBox responses
 integer MENU_CH = -731856;   // dialog buttons
