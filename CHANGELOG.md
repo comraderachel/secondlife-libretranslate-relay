@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to this project are documented in this file. Versions below 1.0.0 are beta: behavior may change between versions as field testing continues.
+
+## [Unreleased]
+
+## [0.9.0] - 2026-12-02
+
+Initial public beta, distilled from six live field-test sessions in a working venue.
+
+### Added
+- First-rez setup wizard: server URL and API key entry, keyless mode for self-hosted servers, server test on save.
+- Password-protected linkset-data storage for server URL and key; wiped automatically on owner transfer. The storage password ships in this open source script: change it before deploying alongside scripts you do not trust.
+- Zero-request filter layer: English marker words (two-unambiguous-hit rule with a shared-word exemption for is/was/in/of), a foreign-hint word list that rescues non-English lines sharing words with English (Scandinavian, German, Dutch, plain-ASCII Romance), vowel/letter and emote checks.
+- Lone-word handling: lone ASCII words translate to the owner only; universal replies (si, oui, gracias, danke...) post publicly.
+- Confidence gate (60) on the public channel, same-language drop with one auto reroll for unsure detections, and a speaker-language tie-break that retries with an explicit source when the speaker shares a language the detector missed (llGetAgentLanguage).
+- No-op translation check and echo-ratio check that drop words and unsupported languages the model cannot translate.
+- Pure-ASCII JSON wire (all non-ASCII sent as escapes) and a general 2-4 byte mojibake repair on responses, including surrogate pairs for emoji.
+- Discord-style relay prefix stripping, with the relayed sender credited in the translation tag.
+- Request pacing (30/min default, 60/min option), queue cap, and a latched public rate-limit announcement with recovery notice.
+- Touch menu: On/Off, Target (10 languages), Server, Set Key, Limits, Debug, Clear Key, Help; debug narration with the API key masked; version shown in menu and startup.
+- Help notecard text (CC BY 4.0) and this README.
+
+### Known issues
+- Very short ambiguous lines can be misdected and dropped (e.g. "Was ist das?" from an English-interface speaker).
+- Translation quality is bounded by the server's models; romaji/pinyin rarely translate.
+- Languages the server does not model (e.g. Haitian Creole) are dropped as untranslatable rather than mistranslated.
+- The accented-response path, rate-limit announcement, and agent-language retry are implemented but not yet field-verified; 1.0.0 follows their verification.
