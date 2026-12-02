@@ -29,7 +29,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "1.0.0";    // bump on behavior changes; shown in menu
+string VERSION  = "0.9.0";    // beta until field-verified; 1.0.0 = first stable
 
 integer BOX_CH  = -731855;   // llTextBox responses
 integer MENU_CH = -731856;   // dialog buttons
