@@ -22,7 +22,7 @@ Initial public beta, distilled from six live field-test sessions in a working ve
 - Help notecard text (CC BY 4.0) and this README.
 
 ### Known issues
-- Very short ambiguous lines can be misdected and dropped (e.g. "Was ist das?" from an English-interface speaker).
+- Very short ambiguous lines can be misdetected and dropped (e.g. "Was ist das?" from an English-interface speaker).
 - Translation quality is bounded by the server's models; romaji/pinyin rarely translate.
 - Languages the server does not model (e.g. Haitian Creole) are dropped as untranslatable rather than mistranslated.
 - The accented-response path, rate-limit announcement, and agent-language retry are implemented but not yet field-verified; 1.0.0 follows their verification.
