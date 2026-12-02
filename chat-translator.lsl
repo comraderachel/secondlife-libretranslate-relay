@@ -89,6 +89,7 @@ list    gMsg = [];           // original text per in-flight request
 list    gPriv = [];          // owner-only display flag per request
 list    gRet = [];            // already-rerolled flag per request
 integer gLastSend = 0;       // unix time of last outgoing request
+integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
@@ -541,12 +542,25 @@ handleResponse(key id, integer status, string body)
     if (status == 429)
     {
         llOwnerSay("Translator: server rate limit hit, some chat was skipped.");
+        // say it in local chat once too: the limit can last a
+        // while, and a room without the owner present should
+        // know the box is throttled, not broken
+        if (!gRateLimited)
+        {
+            gRateLimited = TRUE;
+            llSay(0, llGetObjectName() + ": server rate limit hit, some chat is not being translated right now.");
+        }
         return;
     }
     if (status != 200)
     {
         llOwnerSay("Translator: server error " + (string)status + ".");
         return;
+    }
+    if (gRateLimited)
+    {
+        gRateLimited = FALSE;
+        llSay(0, llGetObjectName() + ": rate limit cleared, translating again.");
     }
     string txt = llJsonGetValue(body, ["translatedText"]);
     if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
