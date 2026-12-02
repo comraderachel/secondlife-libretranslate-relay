@@ -12,13 +12,12 @@
 //   submit the box blank for keyless operation if your
 //   server allows it.
 // - Server URL and API key are stored in password-protected
-//   linkset data (TRKEY.*), so they survive script resets and
-//   inventory round trips. Touch the object and choose
-//   "Server" or "Set Key" to change them at any time. This
-//   script ships full-perm and open source, so the storage
-//   password is public: it stops casual browsing by generic
-//   scripts, not a script built to target this product. Selling
-//   or gifting the object wipes the stored key entirely.
+//   linkset data (TRKEY.*), surviving script resets and
+//   inventory round trips; change them any time via the menu.
+//   The storage password ships in this open source script, so
+//   change STORE_PASS before deploying this script alongside
+//   scripts you do not trust. Transferring the object wipes
+//   the stored key.
 // - Listens to channel 0 (local chat) only, avatars only.
 //   Your own chat is never translated.
 // - Layer-1 heuristics skip lines that are plainly English or
@@ -56,16 +55,12 @@ integer P_METHOD    = 0;
 integer P_MIME      = 1;
 integer P_BODYMAX   = 2;
 
-// Linkset-data storage slots. Linkset data is shared by every
-// script in the linkset, so entries use the Protected variants,
-// which require this password to read, write or delete. Honest
-// limits: the script ships full-permission and open source, so
-// the password is public. That stops generic scripts browsing
-// unprotected linkset data from reading the key, not a script
-// written specifically against this product. No stronger
-// in-world secret exists for a full-perm script; the real
-// safeguards are that ownership transfer wipes these slots and
-// that a leaked key can be revoked on the server.
+// Linkset-data storage slots, readable only with this password.
+// The default is a placeholder: set your own value before
+// deploying this script in a linkset with scripts you do not
+// trust. Alone in the linkset, no other script can read the
+// data at all. Ownership transfer wipes these slots, and a
+// leaked key can be revoked on the server.
 string STORE_KEY  = "TRKEY.api_key";
 string STORE_URL  = "TRKEY.api_url";
 string STORE_DONE = "TRKEY.setup_done";
