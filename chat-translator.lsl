@@ -12,10 +12,13 @@
 //   submit the box blank for keyless operation if your
 //   server allows it.
 // - Server URL and API key are stored in password-protected
-//   linkset data (TRKEY.*), invisible to other scripts and to
-//   inspect, so they survive script resets and inventory round
-//   trips. Touch the object and choose "Server" or "Set Key"
-//   to change them at any time.
+//   linkset data (TRKEY.*), so they survive script resets and
+//   inventory round trips. Touch the object and choose
+//   "Server" or "Set Key" to change them at any time. This
+//   script ships full-perm and open source, so the storage
+//   password is public: it stops casual browsing by generic
+//   scripts, not a script built to target this product. Selling
+//   or gifting the object wipes the stored key entirely.
 // - Listens to channel 0 (local chat) only, avatars only.
 //   Your own chat is never translated.
 // - Layer-1 heuristics skip lines that are plainly English or
@@ -53,10 +56,16 @@ integer P_METHOD    = 0;
 integer P_MIME      = 1;
 integer P_BODYMAX   = 2;
 
-// Linkset-data storage slots. The Protected variants require
-// this password (baked into this no-modify script) to read,
-// write or delete, so even other scripts added to the linkset
-// cannot pull the key out.
+// Linkset-data storage slots. Linkset data is shared by every
+// script in the linkset, so entries use the Protected variants,
+// which require this password to read, write or delete. Honest
+// limits: the script ships full-permission and open source, so
+// the password is public. That stops generic scripts browsing
+// unprotected linkset data from reading the key, not a script
+// written specifically against this product. No stronger
+// in-world secret exists for a full-perm script; the real
+// safeguards are that ownership transfer wipes these slots and
+// that a leaked key can be revoked on the server.
 string STORE_KEY  = "TRKEY.api_key";
 string STORE_URL  = "TRKEY.api_url";
 string STORE_DONE = "TRKEY.setup_done";
