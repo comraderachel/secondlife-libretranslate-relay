@@ -29,6 +29,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
+string VERSION  = "1.0.0";    // bump on behavior changes; shown in menu
 
 integer BOX_CH  = -731855;   // llTextBox responses
 integer MENU_CH = -731856;   // dialog buttons
@@ -412,6 +413,7 @@ mainMenu()
         "\nAPI key: " + keyState() +
         "\nLimits: 1 line/" + (string)gPace + "s, queue " + (string)gQueue +
         "\nDebug: " + (string)DEBUG +
+        "\nVersion: " + VERSION +
         "\n\nTranslating: nearby residents' local chat.",
         ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Clear Key", "Help"], MENU_CH);
 }
@@ -712,7 +714,7 @@ default
         }
         else
         {
-            llOwnerSay(llGetObjectName() + " ready. Touch me for options.");
+            llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
         }
     }
 
