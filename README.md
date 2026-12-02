@@ -51,6 +51,16 @@ The script was tuned on live field logs from a working venue. In order, cheaply 
 - Translation quality is the server's model, not this script. Vocabulary misses happen, romaji/pinyin usually do not translate, very short lines like Was ist das? can misdetect, and languages the server does not model (Haitian Creole, Klingon...) are dropped as untranslatable.
 - The script repairs transport mojibake on both the request and response paths, but only the server can improve translation quality itself.
 - Discord-style relay prefixes ([Relay] Name :) are stripped and credited before translation.
+- Group-deeded objects are not supported: the box announces it cannot run and stays inert. Keep it in personal ownership; group mode with admin permission lists is on the roadmap.
+
+## Roadmap
+
+Planned for the 1.x line, in priority order:
+
+1. Multi-box mesh coverage: heartbeat discovery and master election so several boxes cover a large area without duplicate translations, the coordination model of the historical HR Universal Translator rebuilt on modern LSL.
+2. Group ownership mode: configuration and admin permission lists for group-deeded venue equipment.
+3. Per-recipient language targeting: deliver each nearby resident their own language.
+4. Optional in-world update check against this repository's latest release.
 
 ## Branding
 
