@@ -1,0 +1,132 @@
+OPOSSUM LABS CHAT TRANSLATOR
+Help and Setup Guide
+
+=====================================================
+
+WHAT THIS DOES
+
+The Chat Translator listens to nearby residents speaking on
+channel 0 and relays a translation into local chat, tagged
+with the speaker's name:
+
+[es > en] Their Name: Where is the train station?
+
+It can sit rezzed at a location (a venue box for everyone
+nearby) or work as a personal device. Your own chat is never
+translated. Lines already in your target language are skipped.
+
+=====================================================
+
+FIRST SETUP (SERVER)
+
+The translator needs a LibreTranslate translation server
+address. On first rez it asks for your server URL in a text
+box. You have three options:
+
+1. OFFICIAL SERVICE
+   https://libretranslate.com/
+   Requires an API key, which is a paid product. Sign up at:
+   https://portal.libretranslate.com/
+   Note: official keys have request limits based on the plan
+   you pay for. In a busy multi-language area you may reach
+   those limits and see skipped lines.
+
+2. SELF-HOSTED (free, you run it)
+   LibreTranslate is open source and you can run your own
+   server for free, with no request budget beyond your own
+   hardware. Setup instructions:
+   https://github.com/LibreTranslate/LibreTranslate
+
+3. OTHER MANAGED SERVERS
+   Other providers run public LibreTranslate instances.
+   Look online for a managed LibreTranslate service and use
+   its URL.
+
+Enter whichever you choose, for example
+https://libretranslate.com/translate
+or https://example.com:5000
+The /translate part is added automatically if you leave it
+off. If your server runs without API keys, submit the key
+box blank (or type: none) when asked.
+
+Both the server address and your key are stored with the
+object itself. They survive rezzes and script resets. Selling
+or gifting this unit clears them automatically.
+
+=====================================================
+
+THE MENU (touch the object)
+
+ON/OFF     Pause or resume translating.
+TARGET     Pick the language foreign chat is translated into.
+SERVER     Switch between the official service and your own
+           server, or fix a typo in the address.
+SET KEY    Enter or replace your API key. Submit blank for
+           keyless operation on a self-hosted server.
+LIMITS     Request pacing and queue size. Default 30/min
+           protects small API keys. Choose 60/min only if
+           your key plan and server can handle it; bursts
+           can still be dropped by the region HTTP limit.
+CLEAR KEY  Erase the stored key. Use before selling or
+           gifting this unit.
+DEBUG      Owner-only narration of what gets sent and what
+           gets skipped, for testing.
+HELP       Shows this guide again.
+
+=====================================================
+
+HOW IT DECIDES WHAT TO TRANSLATE
+
+- Only channel 0 (normal local chat), only avatars, only
+  within normal chat range (about 20m).
+- Your own chat is ignored by design.
+- Obvious English, emotes, and text with no letters are
+  never sent to the server.
+- If the server detects the line was already in your target
+  language, nothing is shown.
+- Lone words are usually noise, so their translations are shown
+  to the owner only, never in public chat. Common replies
+  (si, oui, gracias, danke...) are the exception and post
+  publicly.
+- By default the device sends at most about 30 lines per
+  minute and never queues more than 3 requests, so a very
+  fast conversation may skip some lines by design. This
+  protects your API budget. If your key has a higher limit,
+  raise it with menu > LIMITS > 60/min.
+
+=====================================================
+
+TROUBLESHOOTING
+
+"The server rejected that key"      Your key is wrong or
+                                   expired. Menu > Set Key.
+
+"This server requires an API key"   You chose keyless but
+                                   the server wants a key.
+
+"Server test failed"               Check the URL spelling
+                                   and that the server is
+                                   running and reachable
+                                   from the internet.
+
+"server rate limit hit"            The key's request limit
+                                   was exceeded. Slow down,
+                                   or raise the limit on
+                                   your own server.
+
+Romanized text (romaji, pinyin) will usually not translate:
+the language detector sees plain English letters. Type
+foreign text in its native script (for example Japanese in
+kanji/kana, not "watashi").
+
+=====================================================
+
+SUPPORT
+
+Questions or feedback: contact rachel.possum in world.
+Opossum Labs: comms(AT)opossumlab.com
+Source code and license:
+https://github.com/comraderachel/secondlife-libretranslate-relay
+This guide text is licensed CC BY 4.0.
+
+-Opossum Labs, Field Research Systems
