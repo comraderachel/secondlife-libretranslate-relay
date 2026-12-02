@@ -60,6 +60,10 @@ Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Op
 
 The storage password in the script (STORE_PASS, default "ol-tr-v1") is only a placeholder. Before deploying the script in any linkset that contains more than one script, ideally change it to your own custom value: the default is public in this repository, so any script written against this project knows it. If this script is the only script in the linkset, this is likely no problem at all, since no other script can read its linkset data. For completeness: any script with modify rights on the object could read a mod-perm script's source, so treat the API key as visible to anything you give modify rights to, and revoke a key you suspect has leaked.
 
+## Versioning
+
+The script carries a VERSION constant, shown in the touch menu and in the startup message. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to chat-translator.lsl, so replacing the script inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions).
+
 ## License
 
 - Code (chat-translator.lsl): GPL-3.0, see LICENSE.
