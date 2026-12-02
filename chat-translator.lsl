@@ -26,8 +26,6 @@
 //   dropped instead of displayed.
 // ============================================================
 
-string OFFICIAL_URL = "https://libretranslate.com/translate";
-string PRODUCT = "Opossum Labs Chat Translator";
 string HELP_CARD = "Translator Help";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -352,8 +350,7 @@ askUrl()
     llListenRemove(gBoxHandle);
     gBoxHandle = llListen(BOX_CH, "", gOwner, "");
     llTextBox(gOwner,
-        "Enter your LibreTranslate server URL, e.g. " + OFFICIAL_URL +
-        " or https://example.com:5000 (the /translate part is added for you)",
+        "Enter your LibreTranslate server URL, e.g. https://libretranslate.com/translate or https://example.com:5000 (the /translate part is added for you)",
         BOX_CH);
     llSetTimerEvent(120.0);
 }
@@ -379,7 +376,7 @@ mainMenu()
     string srv = gServer;
     if (srv == "") srv = "not set";
     llDialog(gOwner,
-        PRODUCT + "\n\nStatus: " + on +
+        llGetObjectName() + "\n\nStatus: " + on +
         "\nTarget language: " + lang +
         "\nServer: " + srv +
         "\nAPI key: " + keyState() +
@@ -426,7 +423,7 @@ help()
         llOwnerSay("Check the notecard that just opened for the full guide.");
         return;
     }
-    llOwnerSay("Opossum Labs Chat Translator:\n" +
+    llOwnerSay(llGetObjectName() + ":\n" +
         "- Touch the object for the menu.\n" +
         "- Server: enter your translation server URL: the official libretranslate.com, your own self-hosted server, or any managed LibreTranslate instance.\n" +
         "- Set Key: enter or replace your API key, or submit blank for keyless operation on your own server.\n" +
@@ -655,7 +652,7 @@ default
         }
         else
         {
-            llOwnerSay(PRODUCT + " ready. Touch me for options.");
+            llOwnerSay(llGetObjectName() + " ready. Touch me for options.");
         }
     }
 
