@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-04
+
+### Changed
+- Lines of one or two words now need 90% detection confidence to post publicly, up from 60. Field log: a name call ("nini razzy") was read as Polish over the 60 bar and the box posted a garbage translation; the detector is confidently wrong on exactly these short strings ("oki" once read pl 100). Real short words ("pobrecito", "danke") roll 90-100 and still post.
+
 ## [0.10.1] - 2026-12-04
 
 ### Changed
