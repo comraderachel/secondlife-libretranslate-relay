@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.8 (beta). The same version is shown at runtime
+// Version: 0.9.9 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.8";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.9";    // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -128,6 +128,10 @@ string REPLY_WORDS = " si ja da oui hai nein nyet hola adios ciao danke gracias 
 // also English ("hat", "die", "men", "son", "for", "at") are
 // deliberately left out.
 string FOREIGN_HINTS = " que el la un una es por para pero muy como esto je tu il elle nous pas est avec mais che di sono molto bene ist nicht ich und der das ein eine mit wie auch noch dann sehr wenn og jeg det som med til ikke kan vil eller hva wat niet een maar dat wat";
+
+// Word-split separators shared by the heuristic and the echo
+// check: one definition instead of three identical copies.
+list SEPS = [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"];
 
 list LANGS = ["English","Spanish","French","German","Portuguese","Italian","Japanese","Russian","Dutch","Polish"];
 list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
@@ -320,8 +324,7 @@ integer needsTranslation(string msg)
     if (letters < 3) return 0;        // ":O", "xD", lone letters, pure emoji
     if (!vowels) return 0;            // emote noise: pffft, brrr, thx
 
-    list words = llParseString2List(msg,
-        [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"], []);
+    list words = llParseString2List(msg, SEPS, []);
     integer n = llGetListLength(words);
     // Plain ASCII with an English target: skip obvious English.
     // Two unambiguous marker hits are required, and the words
@@ -461,7 +464,7 @@ askKey()
     gAskMode = ASK_KEY;
     boxListen();
     llTextBox(gOwner,
-        "Paste your LibreTranslate API key, or leave the box blank (or type none) if your server needs no key:",
+        "Paste your API key, or leave blank / type none for keyless:",
         BOX_CH);
 }
 
@@ -470,7 +473,7 @@ askUrl()
     gAskMode = ASK_URL;
     boxListen();
     llTextBox(gOwner,
-        "Enter your LibreTranslate server URL, e.g. https://libretranslate.com/translate or https://example.com:5000 (/translate is added for you)",
+        "Your server URL, e.g. https://libretranslate.com/translate or https://example.com:5000 (/translate added)",
         BOX_CH);
 }
 
@@ -479,7 +482,7 @@ saveServer(string url)
     gServer = url;
     llLinksetDataWriteProtected(STORE_URL, gServer, STORE_PASS);
     llOwnerSay("Server set to " + gServer);
-    llOwnerSay("Now the API key. Submit it blank if your server needs none.");
+    llOwnerSay("Now the API key. Leave blank if none needed.");
     askKey();
 }
 
@@ -488,7 +491,7 @@ askTest()
     gAskMode = ASK_TEST;
     boxListen();
     llTextBox(gOwner,
-        "Enter a line to test. It runs through the translator exactly as if a resident had said it; the outcome is reported to you only:",
+        "Line to test. It runs through the pipeline exactly like a resident line; results go to you only:",
         BOX_CH);
 }
 
@@ -504,9 +507,9 @@ integer optedOut(key id)
 
 askOptOut(key id)
 {
-    string stateTxt = "Your nearby local chat is translated by this device when it is not in the target language.";
+    string stateTxt = "This device translates nearby local chat that is not in the target language.";
     if (optedOut(id))
-        stateTxt = "You are opted out: your chat is not translated and is never sent to the translation server.";
+        stateTxt = "You are opted out: your chat is never translated or sent to the server.";
     llListenRemove(gOptHandle);
     gOptHandle = llListen(OPT_CH, "", id, "");
     llDialog(id,
@@ -522,14 +525,14 @@ handleOptOut(key id, string msg)
         if (!optedOut(id))
             llLinksetDataWriteProtected(OPT_PREFIX + (string)id, "1", STORE_PASS);
         if (optedOut(id))
-            llInstantMessage(id, "Opted out. This device will not translate your chat or send it to the translation server.");
+            llInstantMessage(id, "Opted out. Your chat will not be translated or sent to the server.");
         else
             llInstantMessage(id, "The device's storage is full; ask the owner to make room.");
     }
     else if (msg == "Translate Me")
     {
         llLinksetDataDeleteProtected(OPT_PREFIX + (string)id, STORE_PASS);
-        llInstantMessage(id, "Opted back in. Your chat can be translated again when needed.");
+        llInstantMessage(id, "Opted back in. Your chat can be translated again.");
     }
 }
 
@@ -569,7 +572,7 @@ limitsMenu()
     llDialog(gOwner,
         "Request limits protect your API budget.\n" +
         "Current: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".\n\n" +
-        "60/min suits high-tier keys, but bursts can hit the region HTTP throttle and get dropped.",
+        "60/min suits high-tier keys; bursts can still hit the region HTTP limit.",
         ["30/min", "60/min", "Back"], MENU_CH);
 }
 
@@ -618,7 +621,7 @@ flagStatus(integer status)
     }
     if (status == 429)
     {
-        showStatus("Rate limited by server", <1.0, 0.4, 0.0>);
+        showStatus("Rate limited", <1.0, 0.4, 0.0>);
         return;
     }
     if (status == 401 || status == 403)
@@ -628,7 +631,7 @@ flagStatus(integer status)
     }
     if (status == 499 || status == 0)
     {
-        showStatus("No server response", <1.0, 0.15, 0.15>);
+        showStatus("No response", <1.0, 0.15, 0.15>);
         return;
     }
     showStatus("Server error " + (string)status, <1.0, 0.15, 0.15>);
@@ -704,7 +707,7 @@ runTest(string msg)
     integer v = needsTranslation(msg);
     if (v == 0)
     {
-        llOwnerSay("[test] heuristic skip: the box would not send this line.");
+        llOwnerSay("[test] heuristic skip: would not send this line.");
         return;
     }
     llOwnerSay("[test] running through the pipeline" +
@@ -720,15 +723,15 @@ handleResponse(key id, integer status, string body)
         flagStatus(status);
         if (status == 200)
         {
-            if (gKey == "") llOwnerSay("Server works without a key. Translator is ready.");
-            else llOwnerSay("API key works. Translator is ready.");
+            if (gKey == "") llOwnerSay("Server works without a key. Ready.");
+            else llOwnerSay("API key works. Ready.");
         }
         else if (status == 401 || status == 403)
         {
-            if (gKey == "") llOwnerSay("This server requires an API key. Touch me and choose Set Key.");
-            else llOwnerSay("The server rejected that key. Use Set Key to try another.");
+            if (gKey == "") llOwnerSay("This server requires an API key. Touch > Set Key.");
+            else llOwnerSay("The server rejected that key. Touch > Set Key.");
         }
-        else llOwnerSay("Server test failed, server said " + (string)status + ". Check the server address and that it is running.");
+        else llOwnerSay("Server test failed, HTTP " + (string)status + ". Check the address.");
         return;
     }
 
@@ -750,14 +753,14 @@ handleResponse(key id, integer status, string body)
     flagStatus(status);
     if (status == 429)
     {
-        llOwnerSay("Translator: server rate limit hit, some chat was skipped.");
+        llOwnerSay("Translator: rate limit hit, some chat skipped.");
         // say it in local chat once too: the limit can last a
         // while, and a room without the owner present should
         // know the box is throttled, not broken
         if (!gRateLimited)
         {
             gRateLimited = TRUE;
-            llSay(0, llGetObjectName() + ": server rate limit hit, some chat is not being translated right now.");
+            llSay(0, llGetObjectName() + ": server rate limit hit, some chat is not translated right now.");
         }
         return;
     }
@@ -774,7 +777,6 @@ handleResponse(key id, integer status, string body)
     string txt = llJsonGetValue(body, ["translatedText"]);
     if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
     {
-        showStatus("Server response error", <1.0, 0.15, 0.15>);
         llOwnerSay("Translator: unexpected server response.");
         return;
     }
@@ -796,15 +798,15 @@ handleResponse(key id, integer status, string body)
             if (slang != "" && slang != det &&
                 llListFindList(CODES, [slang]) >= 0)
             {
-                if (DEBUG || tst) llOwnerSay("[debug] unsure detection (" + det +
-                    " " + conf + "), retrying with source " + slang + ": " + orig);
+                if (DEBUG || tst) llOwnerSay("[debug] unsure (" + det +
+                    " " + conf + "), retry src " + slang + ": " + orig);
                 sendTranslation(name, orig, priv, TRUE, slang, tst);
                 return;
             }
             if (cf > 0.0)
             {
-                if (DEBUG || tst) llOwnerSay("[debug] unsure detection (" + det +
-                    " " + conf + "), rolling again: " + orig);
+                if (DEBUG || tst) llOwnerSay("[debug] unsure (" + det +
+                    " " + conf + "), reroll: " + orig);
                 sendTranslation(name, orig, priv, TRUE, "", tst);
                 return;
             }
@@ -827,7 +829,7 @@ handleResponse(key id, integer status, string body)
     // ("naïve café") can roll confidences this low.
     if (!priv && cf >= 0.0 && cf < MIN_CONF)
     {
-        if (DEBUG || tst) llOwnerSay("[debug] dropped, low confidence " + det +
+        if (DEBUG || tst) llOwnerSay("[debug] dropped, low conf " + det +
             " (" + conf + "): " + orig);
         return;
     }
@@ -838,7 +840,7 @@ handleResponse(key id, integer status, string body)
     if (llStringTrim(llToLower(txt), STRING_TRIM) ==
         llStringTrim(llToLower(orig), STRING_TRIM))
     {
-        if (DEBUG || tst) llOwnerSay("[debug] dropped, no-op translation: " + orig);
+        if (DEBUG || tst) llOwnerSay("[debug] dropped, no-op: " + orig);
         return;
     }
     // a mostly-echoed "translation" means the model did not
@@ -847,10 +849,8 @@ handleResponse(key id, integer status, string body)
     // Real translations echo little besides names, so drop lines
     // where more than half the input words appear in the output
     // unchanged.
-    list iw = llParseString2List(llToLower(orig),
-        [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"], []);
-    list ow = llParseString2List(llToLower(txt),
-        [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"], []);
+    list iw = llParseString2List(llToLower(orig), SEPS, []);
+    list ow = llParseString2List(llToLower(txt), SEPS, []);
     integer iw_n = llGetListLength(iw);
     integer hits = 0;
     integer k;
@@ -867,13 +867,13 @@ handleResponse(key id, integer status, string body)
     if (tst)
     {
         llOwnerSay("[test] result" +
-            llList2String([" (would say in local chat)", " (single word: owner-only in a real run)"], priv) +
+            llList2String([" (would post publicly)", " (single word: owner-only)"], priv) +
             ": [" + det + " > " + gTarget + "] " + name + ": " + txt);
         return;
     }
     if (priv)
         llOwnerSay("[" + det + " > " + gTarget + "] " + name + ": " + txt +
-            " (single word, shown to you only)");
+            " (single word, owner-only)");
     else
         llSay(0, "[" + det + " > " + gTarget + "] " + name + ": " + txt);
 }
@@ -892,8 +892,8 @@ default
         // with admin permission lists is on the roadmap.
         if (groupOwned())
         {
-            showStatus("Deeded to group: disabled", <1.0, 0.15, 0.15>);
-            llSay(0, llGetObjectName() + ": this device does not function when deeded to a group. Take it back into personal ownership to configure it.");
+            showStatus("Deeded: disabled", <1.0, 0.15, 0.15>);
+            llSay(0, llGetObjectName() + ": not functional when deeded to a group. Take it back into personal ownership.");
             return;
         }
         llListen(0, "", NULL_KEY, "");            // channel 0 only
@@ -977,7 +977,7 @@ default
         {
             llListenRemove(gBoxHandle);
             gBoxHandle = 0;
-            llOwnerSay("Entry timed out. Touch me and choose Server or Set Key when ready.");
+            llOwnerSay("Entry timed out. Touch > Server or Set Key.");
         }
         if (gOptHandle)
         {
@@ -1138,7 +1138,7 @@ default
             {
                 llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
                 gKey = "";
-                llOwnerSay("API key cleared. Touch me and choose Set Key to enter one.");
+                llOwnerSay("API key cleared. Touch > Set Key.");
             }
             else if (msg == "Debug")
             {
@@ -1171,18 +1171,18 @@ default
                     v != VERSION && isNewer(VERSION, v))
                 {
                     gVerNew = v;
-                    llOwnerSay("Update available: version " + v +
-                        " is published in the repository. Yours is " + VERSION + ".");
+                    llOwnerSay("Update available: " + v +
+                        " (yours: " + VERSION + ").");
                 }
                 else
                 {
                     gVerNew = "";
-                    llOwnerSay("You are up to date: version " + VERSION + ".");
+                    llOwnerSay("Up to date: " + VERSION + ".");
                 }
             }
             else
             {
-                llOwnerSay("Update check failed: could not reach the repository (HTTP " +
+                llOwnerSay("Update check failed (HTTP " +
                     (string)status + ").");
             }
             return;
