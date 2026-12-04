@@ -75,6 +75,8 @@ CLEAR KEY  Erase the stored key. Use before selling or
            gifting this unit.
 DEBUG      Owner-only narration of what gets sent and what
            gets skipped, for testing.
+TEST       Type a line and see how the translator would
+           handle it, reported to you only.
 HELP       Shows this guide again.
 
 =====================================================
