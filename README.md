@@ -10,17 +10,19 @@ It works with any LibreTranslate server: the official libretranslate.com service
 
 | File | Purpose | License |
 |---|---|---|
-| chat-translator.lsl | The script, one per object | GPL-3.0 |
+| chat-translator.lsl | Translation core script (listen, heuristics, server requests) | GPL-3.0 |
+| chat-translator-ui.lsl | Owner interface script (menus, setup wizard, opt-out dialogs) | GPL-3.0 |
 | help-notecard.txt | Text for the in-world help notecard | CC BY 4.0 |
 | LICENSE | GPL-3.0 full text (the code) | |
 | NOTECARD-LICENSE.txt | CC BY 4.0 full text (the notecard) | |
 
 ## Install in Second Life
 
-1. Rez a prim and name it whatever you want the product to be called. The script reads the object's own name for its menu title and messages, so no renaming of code is needed.
-2. Create a new script in the prim, replace its contents with chat-translator.lsl, and save.
-3. Create a notecard named exactly Translator Help, paste the help-notecard.txt text into it, and put it in the prim.
-4. Rez the object. On first run it asks for your server URL in a text box, then an API key. Submit the key box blank (or type none) if your server needs no key.
+1. Rez a prim and name it whatever you want the product to be called. The scripts read the object's own name for their menu title and messages, so no renaming of code is needed.
+2. Create a new script in the prim, replace its contents with chat-translator.lsl (the translation core), and save.
+3. Create a second script in the same prim, replace its contents with chat-translator-ui.lsl (the owner interface), and save.
+4. Create a notecard named exactly Translator Help, paste the help-notecard.txt text into it, and put it in the prim.
+5. Rez the object. On first run it asks for your server URL in a text box, then an API key. Submit the key box blank (or type none) if your server needs no key.
 
 ## Server options
 
@@ -77,7 +79,7 @@ The storage password in the script (STORE_PASS, default "ol-tr-v1") is only a pl
 ## Versioning
 
 Versions below 1.0.0 are beta: the feature set is complete but individual behaviors may still change as field testing continues. 1.0.0 will mark the first stable release.
-The script carries a VERSION constant, shown in the touch menu and in the startup message. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to chat-translator.lsl, so replacing the script inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions).
+Both scripts carry the same VERSION constant, shown in the touch menu and in the startup message. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to both script files, so replacing the scripts inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions). Since 0.10.0 the product is two scripts per object and both must be present in the prim.
 
 ## License
 
