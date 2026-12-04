@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-04
+
+### Fixed
+- Continued Stack-Heap Collision relief after 0.9.8 proved insufficient in the field. The string table went on a diet: debug, status, test, setup and error messages were reworded tersely with the same information (e.g. "[debug] unsure detection (...), retrying with source" became "[debug] unsure (...), retry src"), the word-split separator list is defined once instead of three identical copies, floating status strings were shortened ("Rate limited", "No response", "Deeded: disabled"), and the rare bad-response-body status state was dropped in favor of the existing owner notice. No behavioral changes.
+
 ## [0.9.8] - 2026-12-04
 
 ### Fixed
