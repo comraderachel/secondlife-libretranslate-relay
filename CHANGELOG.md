@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-03
+
+### Changed
+- Low-confidence rerolls no longer fire when the server returns zero language confidence (typically a language it does not have loaded): those lines now drop immediately, halving the request cost of unsupported-language lines. The viewer-language tie-break reroll is unchanged.
+
 ## [0.9.5] - 2026-12-03
 
 ### Fixed
