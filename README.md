@@ -52,7 +52,7 @@ The script was tuned on live field logs from a working venue. In order, cheaply 
 - The script repairs transport mojibake on both the request and response paths, but only the server can improve translation quality itself.
 - Discord-style relay prefixes ([Relay] Name :) are stripped and credited before translation.
 - In-world update check: the menu's Update button fetches the repository's VERSION file (raw GitHub, no API rate limits) and reports whether a newer version is published.
-- Per-resident opt-out: anyone can touch the box and choose Stop Translating Me; opted-out chat is never translated and never sent to the server. The list persists on the device and clears on owner transfer.
+- Per-resident opt-out: anyone can touch the box and choose Stop Translating Me; opted-out chat is never translated and never sent to the server. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer.
 - Group-deeded objects are not supported: the box announces it cannot run and stays inert. Keep it in personal ownership; group mode with admin permission lists is on the roadmap.
 
 ## Roadmap
