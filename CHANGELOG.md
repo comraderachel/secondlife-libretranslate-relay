@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-12-02
+## [0.9.1] - 2026-12-03
 
 Initial public beta, distilled from six live field-test sessions in a working venue.
 
