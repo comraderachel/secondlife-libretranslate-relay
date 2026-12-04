@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.10.0 (beta). The same version is shown at runtime
+// Version: 0.10.1 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,7 +32,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.10.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.1";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -90,9 +90,8 @@ string  gStatus = "";        // floating status text currently shown, "" = none
 list    gReq = [];           // in-flight HTTP request ids
 list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
-list    gFlags = [];         // packed per-request flags (F_PRIV/F_RETRY/F_TEST)
+list    gFlags = [];         // packed per-request flags (F_RETRY/F_TEST)
 list    gSrc = [];            // speaker's shared viewer language per request
-integer F_PRIV  = 1;         // owner-only display
 integer F_RETRY = 2;         // already rerolled once
 integer F_TEST  = 4;         // test mode
 
@@ -228,13 +227,11 @@ string repairMojibake(string s)
 }
 
 // Layer 1: decide, with zero requests, whether a line is worth
-// sending to the server at all.
-// Returns 0 = skip, 1 = show publicly, 2 = show owner-only.
-// Lone pure-ASCII words ("treee", "Hjorf") are translated but
-// shown to the owner only: field logs show the detector reports
-// 100.0 confidence on such nonsense, so no threshold can catch
-// it, while single-word content in native script (non-ASCII)
-// returns 1 and posts publicly.
+// sending to the server at all. Returns 0 = skip, 1 = send.
+// Lone words are sent too (0.10.1): they post publicly only
+// when the server is confident in the language and the result
+// passes the junk filters, so "pobrecito" reaches the room
+// while misdetected names and nonsense still drop silently.
 integer needsTranslation(string msg)
 {
     msg = llStringTrim(llToLower(msg), STRING_TRIM);
@@ -328,7 +325,6 @@ integer needsTranslation(string msg)
         }
         if (hits >= 2) return 0;
     }
-    if (n == 1) return 2;             // lone ASCII word: owner-only display
     return 1;
 }
 
@@ -443,7 +439,7 @@ testKey()
          P_BODYMAX, 16384], body);
 }
 
-sendTranslation(string name, string msg, integer priv, integer retry, string slang, integer tst)
+sendTranslation(string name, string msg, integer retry, string slang, integer tst)
 {
     integer now = llGetUnixTime();
     // global pacing; a reroll is the second half of the same
@@ -460,7 +456,6 @@ sendTranslation(string name, string msg, integer priv, integer retry, string sla
     }
     gLastSend = now;
     if (DEBUG) llOwnerSay("[debug] sending" +
-        llList2String(["", " (owner-only)"], priv) +
         llList2String(["", " (reroll)"], retry) + ": " + msg);
     // explicit source only on the unsure-detection retry, when
     // the tie-break decided the speaker's language is what the
@@ -485,7 +480,7 @@ sendTranslation(string name, string msg, integer priv, integer retry, string sla
     gReq += [req];
     gWho += [name];
     gMsg += [msg];
-    gFlags += [priv * F_PRIV + retry * F_RETRY + tst * F_TEST];
+    gFlags += [retry * F_RETRY + tst * F_TEST];
     gSrc += [slang];
 }
 
@@ -503,9 +498,8 @@ runTest(string msg)
         llOwnerSay("[test] heuristic skip: would not send this line.");
         return;
     }
-    llOwnerSay("[test] running through the pipeline" +
-        llList2String(["", " (single word: owner-only in a real run)"], v == 2) + ".");
-    sendTranslation("You (test)", msg, v == 2, FALSE, "", TRUE);
+    llOwnerSay("[test] running through the pipeline.");
+    sendTranslation("You (test)", msg, FALSE, "", TRUE);
 }
 
 handleResponse(key id, integer status, string body)
@@ -533,7 +527,6 @@ handleResponse(key id, integer status, string body)
     string name = llList2String(gWho, idx);
     string orig = llList2String(gMsg, idx);
     integer flags = llList2Integer(gFlags, idx);
-    integer priv = (flags & F_PRIV) != 0;
     integer retry = (flags & F_RETRY) != 0;
     integer tst = (flags & F_TEST) != 0;
     string slang = llList2String(gSrc, idx);
@@ -593,14 +586,14 @@ handleResponse(key id, integer status, string body)
             {
                 if (DEBUG || tst) llOwnerSay("[debug] unsure (" + det +
                     " " + conf + "), retry src " + slang + ": " + orig);
-                sendTranslation(name, orig, priv, TRUE, slang, tst);
+                sendTranslation(name, orig, TRUE, slang, tst);
                 return;
             }
             if (cf > 0.0)
             {
                 if (DEBUG || tst) llOwnerSay("[debug] unsure (" + det +
                     " " + conf + "), reroll: " + orig);
-                sendTranslation(name, orig, priv, TRUE, "", tst);
+                sendTranslation(name, orig, TRUE, "", tst);
                 return;
             }
             // confidence 0.0 with no language hint: the server has
@@ -616,11 +609,11 @@ handleResponse(key id, integer status, string body)
     }
     // the detector is not sure what language this is, and unsure
     // guesses on nonsense produce garbage translations, so
-    // low-confidence lines are dropped. Owner-only (lone-word)
-    // lines are exempt: their only audience already opted into
-    // seeing them, and field data shows real ambiguous lines
-    // ("naïve café") can roll confidences this low.
-    if (!priv && cf >= 0.0 && cf < MIN_CONF)
+    // low-confidence lines are dropped. Since 0.10.1 this also
+    // covers lone words: a single word only posts publicly when
+    // the detection is confident, which is what keeps
+    // misdetected names and nonsense out of local chat.
+    if (cf >= 0.0 && cf < MIN_CONF)
     {
         if (DEBUG || tst) llOwnerSay("[debug] dropped, low conf " + det +
             " (" + conf + "): " + orig);
@@ -659,16 +652,11 @@ handleResponse(key id, integer status, string body)
     if (DEBUG || tst) llOwnerSay("[debug] show " + det + " (" + conf + "): " + orig);
     if (tst)
     {
-        llOwnerSay("[test] result" +
-            llList2String([" (would post publicly)", " (single word: owner-only)"], priv) +
-            ": [" + det + " > " + gTarget + "] " + name + ": " + txt);
+        llOwnerSay("[test] result (would post publicly): [" +
+            det + " > " + gTarget + "] " + name + ": " + txt);
         return;
     }
-    if (priv)
-        llOwnerSay("[" + det + " > " + gTarget + "] " + name + ": " + txt +
-            " (single word, owner-only)");
-    else
-        llSay(0, "[" + det + " > " + gTarget + "] " + name + ": " + txt);
+    llSay(0, "[" + det + " > " + gTarget + "] " + name + ": " + txt);
 }
 
 // ---------- events ----------
@@ -805,7 +793,7 @@ default
         integer v = needsTranslation(msg);
         // the speaker's shared viewer language, if any, rides
         // along to break unsure-detection ties
-        if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE, llGetAgentLanguage(id), FALSE);
+        if (v > 0) sendTranslation(speaker, msg, FALSE, llGetAgentLanguage(id), FALSE);
         else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
     }
 
