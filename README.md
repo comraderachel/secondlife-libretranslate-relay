@@ -46,6 +46,8 @@ The /translate endpoint is appended automatically if you leave it off.
 
 On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Update (check the repository for a newer version), Clear Key, Help.
 
+Anyone other than the owner who touches the box gets the opt-out dialog instead of the menu: Stop Translating Me means their chat is never translated and never sent to the server, and Translate Me undoes it. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer.
+
 The object shows floating text when something is wrong (needs setup, no server response, server error, API key rejected, rate limited, deeded to group). A healthy box shows no text at all: the status line clears itself on the next successful request.
 
 ## How it filters chat
@@ -53,6 +55,7 @@ The object shows floating text when something is wrong (needs setup, no server r
 The script was tuned on live field logs from a working venue. In order, cheaply first:
 
 - Channel 0, avatars only, about 20m range. The owner's own chat and object chat are never translated.
+- Discord-style relay prefixes ([Relay] Name :) are stripped and credited before translation.
 - Zero-request heuristics skip obvious English, emotes, lone English words like lol, and text with no letters.
 - Very short lines (one or two words) are posted publicly only when detection is nearly certain, 90% confidence against 60% for longer lines, and the result passes the junk filters, so "pobrecito" reaches the room while misdetected names and nonsense still drop silently. Universal replies (si, oui, gracias, danke...) post publicly.
 - Server-side language detection is the final arbiter. Lines already in the target language are dropped, with one retry when the detector is unsure.
@@ -64,9 +67,6 @@ The script was tuned on live field logs from a working venue. In order, cheaply 
 
 - Translation quality is the server's model, not this script. Vocabulary misses happen, romaji/pinyin usually do not translate, very short lines like Was ist das? can misdetect, and languages the server does not model (Haitian Creole, Klingon...) are dropped as untranslatable.
 - The script repairs transport mojibake on both the request and response paths, but only the server can improve translation quality itself.
-- Discord-style relay prefixes ([Relay] Name :) are stripped and credited before translation.
-- In-world update check: the menu's Update button fetches the repository's VERSION file (raw GitHub, no API rate limits) and reports whether a newer version is published.
-- Per-resident opt-out: anyone can touch the box and choose Stop Translating Me; opted-out chat is never translated and never sent to the server. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer.
 - Group-deeded objects are not supported: the box announces it cannot run and stays inert. Keep it in personal ownership; group mode with admin permission lists is on the roadmap.
 
 ## Roadmap
