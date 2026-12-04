@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-03
+
+### Fixed
+- Stack-heap collision (script memory exhaustion) in field use: the opt-out registry now stores one protected linkset-data key per resident, off the script heap, replacing an in-heap list, its startup rebuild loop, and its 100-entry cap. The owner-transfer wipe removes the per-resident entries in chunks.
+
+### Changed
+- The Debug toggle now reports the script's free memory, so growth is visible before it collides.
+- The no-notecard fallback help text is shorter; the full guide lives in the notecard.
+
 ## [0.9.4] - 2026-12-03
 
 ### Changed
