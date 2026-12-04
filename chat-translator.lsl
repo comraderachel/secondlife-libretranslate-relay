@@ -200,11 +200,12 @@ string repairMojibake(string s)
 {
     integer len = llStringLength(s);
     integer i;
-    for (i = 0; i < len; i++)
+    integer hi = -1;                          // first high char
+    for (i = 0; i < len && hi < 0; i++)
     {
-        if (llOrd(s, i) >= 0x80) break;      // needs repair
+        if (llOrd(s, i) >= 0x80) hi = i;      // needs repair
     }
-    if (i >= len) return s;                  // pure ASCII
+    if (hi < 0) return s;                     // pure ASCII
     string out = "";
     i = 0;
     while (i < len)
