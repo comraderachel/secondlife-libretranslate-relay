@@ -6,6 +6,8 @@ An open-source LSL chat translator for Second Life. Rezzed in-world, it listens 
 
 It works with any LibreTranslate server: the official libretranslate.com service (paid API key), your own self-hosted server (free, keyless supported), or any managed LibreTranslate instance.
 
+The product is two scripts in one prim: chat-translator.lsl is the translation core, chat-translator-ui.lsl is the owner interface. The split keeps the core's memory headroom safe in busy venues.
+
 ## Repository contents
 
 | File | Purpose | License |
@@ -16,13 +18,21 @@ It works with any LibreTranslate server: the official libretranslate.com service
 | LICENSE | GPL-3.0 full text (the code) | |
 | NOTECARD-LICENSE.txt | CC BY 4.0 full text (the notecard) | |
 
-## Install in Second Life
+## Set up in Second Life
+
+Build the box once:
 
 1. Rez a prim and name it whatever you want the product to be called. The scripts read the object's own name for their menu title and messages, so no renaming of code is needed.
 2. Create a new script in the prim, replace its contents with chat-translator.lsl (the translation core), and save.
 3. Create a second script in the same prim, replace its contents with chat-translator-ui.lsl (the owner interface), and save.
 4. Create a notecard named exactly Translator Help, paste the help-notecard.txt text into it, and put it in the prim.
-5. Rez the object. On first run it asks for your server URL in a text box, then an API key. Submit the key box blank (or type none) if your server needs no key.
+
+Then first run:
+
+5. When the UI script saves (or on the next rez), the box shows "Needs setup" in floating text and asks for your server URL in a text box. Pick a server from the options below; the /translate endpoint is appended automatically if you leave it off.
+6. Next it asks for your API key. Submit the box blank (or type none) if your server needs no key.
+7. The box immediately tests the server with that configuration and reports the result to you only: "API key works. Ready." or the matching failure. The floating status text clears once a request succeeds.
+8. Touch the box any time for the menu. Stored configuration survives rezzes and script resets; selling or gifting the object wipes the key, server and opt-outs for the next owner.
 
 ## Server options
 
@@ -70,11 +80,11 @@ Planned for the 1.x line, in priority order:
 
 ## Branding
 
-Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Opossum Labs. If you build your own product from this script, do not use the Opossum Labs name, branding, or product naming: rename your object (the script uses the object's own name) and ship your own Translator Help notecard. The GPL-3.0 license lets you use, modify, and distribute the code; CC BY 4.0 lets you reuse the guide text with attribution.
+Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Opossum Labs. If you build your own product from these scripts, do not use the Opossum Labs name, branding, or product naming: rename your object (the scripts use the object's own name) and ship your own Translator Help notecard. The GPL-3.0 license lets you use, modify, and distribute the code; CC BY 4.0 lets you reuse the guide text with attribution.
 
 ## Security note
 
-The storage password in the script (STORE_PASS, default "ol-tr-v1") is only a placeholder. Before deploying the script in any linkset that contains more than one script, ideally change it to your own custom value: the default is public in this repository, so any script written against this project knows it. If this script is the only script in the linkset, this is likely no problem at all, since no other script can read its linkset data. For completeness: any script with modify rights on the object could read a mod-perm script's source, so treat the API key as visible to anything you give modify rights to, and revoke a key you suspect has leaked.
+The storage password (STORE_PASS, default "ol-tr-v1") is only a placeholder. The product is always two scripts and both must carry the same value to read the shared linkset data. Before deploying alongside any script you do not trust, change the default to your own custom value in both scripts: the default is public in this repository, so any script written against this project knows it. With no other scripts in the linkset, no other script can read the linkset data at all. For completeness: any script with modify rights on the object could read a mod-perm script's source, so treat the API key as visible to anything you give modify rights to, and revoke a key you suspect has leaked.
 
 ## Versioning
 
@@ -83,7 +93,7 @@ Both scripts carry the same VERSION constant, shown in the touch menu and in the
 
 ## License
 
-- Code (chat-translator.lsl): GPL-3.0, see LICENSE.
+- Code (chat-translator.lsl and chat-translator-ui.lsl): GPL-3.0, see LICENSE.
 - Help notecard text (help-notecard.txt): CC BY 4.0, see NOTECARD-LICENSE.txt.
 
 Questions or feedback: contact rachel.possum in world.
