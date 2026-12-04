@@ -1,5 +1,9 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
+// Version: 0.9.2 (beta). The same version is shown at runtime
+// in the touch menu and the startup message; compare it with
+// the repository before updating a deployed copy.
+//
 // Open source, GPL-3.0 (see LICENSE in the repository).
 //
 // Translates nearby residents' channel-0 chat into your chosen
