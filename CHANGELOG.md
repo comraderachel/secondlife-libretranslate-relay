@@ -4,9 +4,6 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
-### Changed
-- README housekeeping: Known limits now lists only actual limits. The in-world update check, per-resident opt-out and relay prefix stripping bullets moved into the Menu and How it filters chat sections that describe those features; the update check was already summarized in the button list.
-
 ## [0.10.2] - 2026-12-04
 
 ### Changed
