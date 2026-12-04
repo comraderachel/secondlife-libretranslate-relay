@@ -32,7 +32,7 @@ The /translate endpoint is appended automatically if you leave it off.
 
 ## Menu (touch the object)
 
-On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Clear Key, Help.
+On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Update (check the repository for a newer version), Clear Key, Help.
 
 ## How it filters chat
 
@@ -51,7 +51,7 @@ The script was tuned on live field logs from a working venue. In order, cheaply 
 - Translation quality is the server's model, not this script. Vocabulary misses happen, romaji/pinyin usually do not translate, very short lines like Was ist das? can misdetect, and languages the server does not model (Haitian Creole, Klingon...) are dropped as untranslatable.
 - The script repairs transport mojibake on both the request and response paths, but only the server can improve translation quality itself.
 - Discord-style relay prefixes ([Relay] Name :) are stripped and credited before translation.
-- In-world update check: the box fetches the repository's VERSION file (raw GitHub, no API rate limits) on menu open and tells the owner when a newer version is published.
+- In-world update check: the menu's Update button fetches the repository's VERSION file (raw GitHub, no API rate limits) and reports whether a newer version is published.
 - Per-resident opt-out: anyone can touch the box and choose Stop Translating Me; opted-out chat is never translated and never sent to the server. The list persists on the device and clears on owner transfer.
 - Group-deeded objects are not supported: the box announces it cannot run and stays inert. Keep it in personal ownership; group mode with admin permission lists is on the roadmap.
 
