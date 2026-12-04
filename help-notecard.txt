@@ -105,10 +105,9 @@ HOW IT DECIDES WHAT TO TRANSLATE
   never sent to the server.
 - If the server detects the line was already in your target
   language, nothing is shown.
-- Lone words are usually noise, so their translations are shown
-  to the owner only, never in public chat. Common replies
-  (si, oui, gracias, danke...) are the exception and post
-  publicly.
+- Lone words are translated and posted publicly when the server
+  is confident in the language and the result passes the junk
+  filters; misdetected or untranslatable ones drop silently.
 - By default the device sends at most about 30 lines per
   minute and never queues more than 3 requests, so a very
   fast conversation may skip some lines by design. This
