@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.4 (beta). The same version is shown at runtime
+// Version: 0.9.5 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.4";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.5";    // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -73,7 +73,7 @@ string STORE_URL  = "TRKEY.api_url";
 string STORE_DONE = "TRKEY.setup_done";
 string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
-string STORE_OPT  = "TRKEY.optout";
+string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
 string STORE_PASS = "ol-tr-v1";
 
 // ---------- state ----------
@@ -102,7 +102,6 @@ list    gPriv = [];          // owner-only display flag per request
 list    gRet = [];            // already-rerolled flag per request
 list    gSrc = [];            // speaker's shared viewer language per request
 list    gTst = [];            // test-mode flag per request
-list    gOptOut = [];         // avatar keys opted out of translation
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
 
@@ -458,26 +457,19 @@ askTest()
 }
 
 // Resident opt-out: anyone except the owner can touch the box
-// and stop their own chat from being translated. Their keys are
-// kept in protected linkset data and checked before any other
+// and stop their own chat from being translated. One protected
+// linkset-data key per resident, off the script heap (the heap
+// is the scarce resource in LSL); checked before any other
 // filtering, so opted-out text never leaves the region.
-saveOptOut()
+integer optedOut(key id)
 {
-    string csv = "";
-    integer n = llGetListLength(gOptOut);
-    integer i;
-    for (i = 0; i < n; i++)
-    {
-        if (i) csv += ",";
-        csv += (string)llList2Key(gOptOut, i);
-    }
-    llLinksetDataWriteProtected(STORE_OPT, csv, STORE_PASS);
+    return llLinksetDataReadProtected(OPT_PREFIX + (string)id, STORE_PASS) != "";
 }
 
 askOptOut(key id)
 {
     string stateTxt = "Your nearby local chat is translated by this device when it is not in the target language.";
-    if (llListFindList(gOptOut, [id]) >= 0)
+    if (optedOut(id))
         stateTxt = "You are opted out: your chat is not translated and is never sent to the translation server.";
     llListenRemove(gOptHandle);
     gOptHandle = llListen(OPT_CH, "", id, "");
@@ -491,23 +483,16 @@ handleOptOut(key id, string msg)
 {
     if (msg == "Stop Translating Me")
     {
-        if (llListFindList(gOptOut, [id]) < 0)
-        {
-            gOptOut += [id];
-            if (llGetListLength(gOptOut) > 100)
-                gOptOut = llDeleteSubList(gOptOut, 0, 0); // oldest out
-            saveOptOut();
-        }
-        llInstantMessage(id, "Opted out. This device will not translate your chat or send it to the translation server.");
+        if (!optedOut(id))
+            llLinksetDataWriteProtected(OPT_PREFIX + (string)id, "1", STORE_PASS);
+        if (optedOut(id))
+            llInstantMessage(id, "Opted out. This device will not translate your chat or send it to the translation server.");
+        else
+            llInstantMessage(id, "The device's storage is full; ask the owner to make room.");
     }
     else if (msg == "Translate Me")
     {
-        integer i = llListFindList(gOptOut, [id]);
-        if (i >= 0)
-        {
-            gOptOut = llDeleteSubList(gOptOut, i, i);
-            saveOptOut();
-        }
+        llLinksetDataDeleteProtected(OPT_PREFIX + (string)id, STORE_PASS);
         llInstantMessage(id, "Opted back in. Your chat can be translated again when needed.");
     }
 }
@@ -574,21 +559,11 @@ help()
         return;
     }
     llOwnerSay(llGetObjectName() + ":\n" +
-        "- Touch the object for the menu.\n" +
-        "- Server: enter your translation server URL: the official libretranslate.com, your own self-hosted server, or any managed LibreTranslate instance.\n" +
-        "- Set Key: enter or replace your API key, or submit blank for keyless operation on your own server.\n" +
-        "- Clear Key: erase the stored key (use before selling or gifting this unit).\n" +
-        "- Target: pick the language foreign chat is translated into.\n" +
-        "- On/Off: pause or resume translating.\n" +
-        "- Limits: request pacing and queue size. Raise to 60/min if your key and server allow it.\n" +
-        "- Debug: show or hide the owner-only narration of sends and drops.\n" +
-        "- Test: type a line and see how the translator would handle it, reported to you only.\n" +
-        "- Update: check the repository for a newer version.\n" +
-        "- Residents who touch the device can opt their own chat out of translation.\n" +
-        "- Only nearby residents' channel 0 chat is translated. Your own chat is ignored.\n" +
-        "- Lines that are already in the target language are not shown.\n" +
-        "- Lone words are translated but shown to the owner only (common replies like si/oui/gracias post publicly).\n" +
-        "- Translations are said in local chat as: [xx > yy] Name: text");
+        "- Touch for the menu. Set Server (URL), Set Key (or blank for keyless), then pick Target.\n" +
+        "- On/Off, Limits (pacing), Debug (narration), Test (rehearse a line), Update (check for a newer version).\n" +
+        "- Clear Key before selling or gifting this unit.\n" +
+        "- Nearby residents' channel 0 chat only; your own chat is ignored, and anyone may touch to opt out.\n" +
+        "- Translations post as [xx > yy] Name: text");
 }
 
 // ---------- server ----------
@@ -865,18 +840,6 @@ default
         string q = llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
         if (q != "") gQueue = llList2Integer([q], 0);
         if (gQueue < 1) gQueue = 3;
-        string o = llLinksetDataReadProtected(STORE_OPT, STORE_PASS);
-        if (o != "")
-        {
-            list ks = llParseString2List(o, [","], []);
-            integer n = llGetListLength(ks);
-            integer i;
-            for (i = 0; i < n; i++)
-            {
-                string kk = llStringTrim(llList2String(ks, i), STRING_TRIM);
-                if (kk != "") gOptOut += [(key)kk];
-            }
-        }
         string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
         if (done != "1" || gServer == "")
         {
@@ -906,7 +869,25 @@ default
             llLinksetDataDeleteProtected(STORE_DONE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_PACE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
-            llLinksetDataDeleteProtected(STORE_OPT, STORE_PASS);
+            // wipe every per-resident opt-out entry; chunked so
+            // the key list stays small on a tight heap
+            integer found = TRUE;
+            while (found)
+            {
+                found = FALSE;
+                list ks = llLinksetDataListKeys(0, 50);
+                integer n = llGetListLength(ks);
+                integer i;
+                for (i = 0; i < n; i++)
+                {
+                    string kk = llList2String(ks, i);
+                    if (llSubStringIndex(kk, OPT_PREFIX) == 0)
+                    {
+                        llLinksetDataDeleteProtected(kk, STORE_PASS);
+                        found = TRUE;
+                    }
+                }
+            }
             llResetScript();
         }
         if (change & CHANGED_INVENTORY) llResetScript();
@@ -949,7 +930,7 @@ default
             if (chan != 0) return;                        // UI is owner-only
             if (!gOn || gServer == "") return;            // keyless is allowed
             if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
-            if (llListFindList(gOptOut, [id]) >= 0) return; // opted out
+            if (optedOut(id)) return; // opted out, never sent
             string speaker = llGetDisplayName(id);
             if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
             if (speaker == "") speaker = "Someone";
@@ -1092,8 +1073,8 @@ default
             else if (msg == "Debug")
             {
                 DEBUG = !DEBUG;
-                if (DEBUG) llOwnerSay("Debug narration on.");
-                else llOwnerSay("Debug narration off.");
+                llOwnerSay("Debug narration " + llList2String(["off.", "on."], DEBUG) +
+                    " Free memory: " + (string)llGetFreeMemory() + " bytes.");
             }
             else
             {
