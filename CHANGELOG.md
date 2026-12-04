@@ -11,7 +11,7 @@ All notable changes to this project are documented in this file. Versions below 
 
 ### Changed
 - The Debug toggle now reports the script's free memory, so growth is visible before it collides.
-- The no-notecard fallback help text is shorter; the full guide lives in the notecard.
+- The no-notecard fallback help is one line pointing to the GitHub repository; the full guide lives in the notecard.
 
 ## [0.9.4] - 2026-12-03
 
