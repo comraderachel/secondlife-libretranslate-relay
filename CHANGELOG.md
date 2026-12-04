@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-03
+
+### Added
+- In-world update check: the box fetches the repository's VERSION file (raw GitHub, no API rate limits) on startup and menu open, and shows an update notice to the owner when a newer version is published.
+
 ## [0.9.2] - 2026-12-03
 
 ### Added
