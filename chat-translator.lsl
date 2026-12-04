@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.5 (beta). The same version is shown at runtime
+// Version: 0.9.6 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.5";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.6";    // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -739,9 +739,18 @@ handleResponse(key id, integer status, string body)
                 sendTranslation(name, orig, priv, TRUE, slang, tst);
                 return;
             }
-            if (DEBUG || tst) llOwnerSay("[debug] unsure detection (" + det +
-                " " + conf + "), rolling again: " + orig);
-            sendTranslation(name, orig, priv, TRUE, "", tst);
+            if (cf > 0.0)
+            {
+                if (DEBUG || tst) llOwnerSay("[debug] unsure detection (" + det +
+                    " " + conf + "), rolling again: " + orig);
+                sendTranslation(name, orig, priv, TRUE, "", tst);
+                return;
+            }
+            // confidence 0.0 with no language hint: the server has
+            // no signal at all (typically a language it does not
+            // have loaded), and a plain reroll does not change
+            // that. Drop now instead of spending a second request.
+            if (DEBUG || tst) llOwnerSay("[debug] dropped, no language signal: " + orig);
             return;
         }
         if (DEBUG || tst) llOwnerSay("[debug] dropped, " + det + " (" +
