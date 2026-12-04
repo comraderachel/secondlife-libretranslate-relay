@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-03
+
+### Added
+- Per-resident opt-out: anyone except the owner can touch the box and choose Stop Translating Me; their chat is never translated and never sent to the server. Opt-outs persist in protected linkset data (capped at 100, oldest evicted) and clear on owner transfer.
+
 ## [0.9.1] - 2026-12-03
 
 Initial public beta, distilled from six live field-test sessions in a working venue.
