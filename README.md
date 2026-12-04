@@ -60,7 +60,8 @@ Planned for the 1.x line, in priority order:
 1. Multi-box mesh coverage: heartbeat discovery and master election so several boxes cover a large area without duplicate translations, the coordination model of the historical HR Universal Translator rebuilt on modern LSL.
 2. Group ownership mode: configuration and admin permission lists for group-deeded venue equipment.
 3. Per-recipient language targeting: deliver each nearby resident their own language.
-4. Optional in-world update check against this repository's latest release.
+4. Dynamic target-language discovery: query the server's /languages endpoint at setup and build the Target menu from what the server actually supports, with paging; the input side already auto-detects every language the server models.
+5. Optional in-world update check against this repository's latest release.
 
 ## Branding
 
