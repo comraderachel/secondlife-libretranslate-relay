@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-04
+
+### Changed
+- The product is now two scripts in one prim. The single script outgrew the 64KB LSL runtime memory budget: field Stack-Heap Collisions survived a bytecode trim (0.9.8) and a string-table diet (0.9.9), so the feature set was split instead of cut. chat-translator.lsl is now the translation core (channel-0 listen, heuristics, HTTP pipeline, floating status text, request pacing); the new chat-translator-ui.lsl carries the owner interface (touch menus, setup wizard, key/server/limits management, resident opt-out dialogs, repository update check). They share configuration through the existing protected linkset data and namespaced link messages. Existing deployments must add the new UI script to the prim; stored server, key and opt-outs carry over unchanged. The chosen target language is now persisted across resets (new TRKEY.target slot), and the Debug toggle reports each script's free memory separately.
+
 ## [0.9.9] - 2026-12-04
 
 ### Fixed
