@@ -20,6 +20,7 @@ Initial public beta, distilled from six live field-test sessions in a working ve
 - Request pacing (30/min default, 60/min option), queue cap, and a latched public rate-limit announcement with recovery notice.
 - Touch menu: On/Off, Target (10 languages), Server, Set Key, Limits, Debug, Clear Key, Help; debug narration with the API key masked; version shown in menu and startup.
 - Group-deed guard: deeded objects are detected and announced in local chat instead of failing silently.
+- Owner Test mode: menu > Test runs any line through the full pipeline as if another resident said it, with the outcome reported to the owner only.
 - Help notecard text (CC BY 4.0) and this README.
 
 ### Known issues
