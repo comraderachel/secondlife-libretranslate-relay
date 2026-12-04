@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-04
+
+### Fixed
+- Stack-Heap Collision observed in the field on 0.9.7. Per-request bookkeeping now packs the owner-only, rerolled and test-mode flags into a single bitmasked list instead of three parallel lists (two fewer list elements per queued line, two fewer global lists), and the listen-setup code duplicated across four prompt functions and three menus is deduplicated into shared helpers, reclaiming bytecode heap. No behavior changes; the 0.9.7 floating status text stays.
+
 ## [0.9.7] - 2026-12-04
 
 ### Added
