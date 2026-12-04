@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-04
+
+### Changed
+- Lone words now translate publicly when the pipeline can vouch for them, instead of being shown to the owner only (field-driven: "pobrecito" was being hidden from the room). A single word posts to local chat only when the detected language is foreign, confidence clears the existing 60 threshold, and the result survives the no-op and untranslatable filters; misdetected names and nonsense still drop silently. The owner-only single-word display path and its flag were removed entirely, slightly shrinking the core script.
+
 ## [0.10.0] - 2026-12-04
 
 ### Changed
