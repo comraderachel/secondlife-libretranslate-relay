@@ -528,10 +528,11 @@ sendTranslation(string name, string msg, integer priv, integer retry, string sla
     if (DEBUG) llOwnerSay("[debug] sending" +
         llList2String(["", " (owner-only)"], priv) +
         llList2String(["", " (reroll)"], retry) + ": " + msg);
-    // explicit source only when the speaker shared a language we
-    // target; otherwise let the server auto-detect
-    string source = slang;
-    if (llListFindList(CODES, [source]) < 0) source = "auto";
+    // explicit source only on the unsure-detection retry, when
+    // the tie-break decided the speaker's language is what the
+    // detector missed; first sends always auto-detect
+    string source = "auto";
+    if (retry && llListFindList(CODES, [slang]) >= 0) source = slang;
     string body = "{\"q\":\"" + jsonEsc(msg) +
         "\",\"source\":\"" + source + "\",\"target\":\"" + gTarget +
         "\",\"format\":\"text\"";
