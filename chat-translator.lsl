@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.7 (beta). The same version is shown at runtime
+// Version: 0.9.8 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.7";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.8";    // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -90,6 +90,12 @@ integer gAskMode = 0;         // which question a text box is asking
 integer ASK_KEY = 0;
 integer ASK_URL = 1;
 integer ASK_TEST = 2;
+// per-request flag bits packed into gFlags; three parallel flag
+// lists cost three list elements per queued line, and the heap
+// is the tightest resource in LSL
+integer F_PRIV  = 1;         // owner-only display
+integer F_RETRY = 2;         // already rerolled once
+integer F_TEST  = 4;         // test mode
 integer gPace = 2;            // seconds between requests, ~30/min
 integer gQueue = 3;           // max in-flight requests
 key     gTestReq = NULL_KEY;
@@ -98,10 +104,8 @@ string  gVerNew = "";          // newer version found in the repository
 list    gReq = [];           // in-flight HTTP request ids
 list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
-list    gPriv = [];          // owner-only display flag per request
-list    gRet = [];            // already-rerolled flag per request
-list    gSrc = [];            // speaker's shared viewer language per request
-list    gTst = [];            // test-mode flag per request
+list    gFlags = [];         // packed per-request flags (F_PRIV/F_RETRY/F_TEST)
+list    gSrc = [];           // speaker's shared viewer language per request
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
 string  gStatus = "";        // floating status text currently shown, "" = none
@@ -435,26 +439,39 @@ startVersionCheck()
         [HTTP_METHOD, "GET", HTTP_VERBOSE_THROTTLE, FALSE], "");
 }
 
+// Shared setup for the owner text-box prompts: one listen on
+// the box channel plus the shared entry timeout. Deduplicated
+// from three copies to save bytecode heap.
+boxListen()
+{
+    llListenRemove(gBoxHandle);
+    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    llSetTimerEvent(120.0);
+}
+
+// Shared setup for owner dialogs on the menu channel.
+menuListen()
+{
+    llListenRemove(gMenuHandle);
+    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+}
+
 askKey()
 {
     gAskMode = ASK_KEY;
-    llListenRemove(gBoxHandle);
-    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    boxListen();
     llTextBox(gOwner,
-        "Paste your LibreTranslate API key, or submit the box blank (or type none) if your server needs no key:",
+        "Paste your LibreTranslate API key, or leave the box blank (or type none) if your server needs no key:",
         BOX_CH);
-    llSetTimerEvent(120.0);
 }
 
 askUrl()
 {
     gAskMode = ASK_URL;
-    llListenRemove(gBoxHandle);
-    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    boxListen();
     llTextBox(gOwner,
-        "Enter your LibreTranslate server URL, e.g. https://libretranslate.com/translate or https://example.com:5000 (the /translate part is added for you)",
+        "Enter your LibreTranslate server URL, e.g. https://libretranslate.com/translate or https://example.com:5000 (/translate is added for you)",
         BOX_CH);
-    llSetTimerEvent(120.0);
 }
 
 saveServer(string url)
@@ -469,12 +486,10 @@ saveServer(string url)
 askTest()
 {
     gAskMode = ASK_TEST;
-    llListenRemove(gBoxHandle);
-    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    boxListen();
     llTextBox(gOwner,
         "Enter a line to test. It runs through the translator exactly as if a resident had said it; the outcome is reported to you only:",
         BOX_CH);
-    llSetTimerEvent(120.0);
 }
 
 // Resident opt-out: anyone except the owner can touch the box
@@ -520,8 +535,7 @@ handleOptOut(key id, string msg)
 
 mainMenu()
 {
-    llListenRemove(gMenuHandle);
-    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+    menuListen();
     string on = "ON";
     if (!gOn) on = "OFF";
     integer ti = llListFindList(CODES, [gTarget]);
@@ -544,16 +558,14 @@ mainMenu()
 
 targetMenu()
 {
-    llListenRemove(gMenuHandle);
-    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+    menuListen();
     list buttons = LANGS + ["Back"];
     llDialog(gOwner, "Translate incoming chat into which language?", buttons, MENU_CH);
 }
 
 limitsMenu()
 {
-    llListenRemove(gMenuHandle);
-    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
+    menuListen();
     llDialog(gOwner,
         "Request limits protect your API budget.\n" +
         "Current: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".\n\n" +
@@ -678,10 +690,8 @@ sendTranslation(string name, string msg, integer priv, integer retry, string sla
     gReq += [req];
     gWho += [name];
     gMsg += [msg];
-    gPriv += [priv];
-    gRet += [retry];
+    gFlags += [priv * F_PRIV + retry * F_RETRY + tst * F_TEST];
     gSrc += [slang];
-    gTst += [tst];
 }
 
 // Owner test mode: run a line through the pipeline exactly as
@@ -726,17 +736,16 @@ handleResponse(key id, integer status, string body)
     if (idx < 0) return;
     string name = llList2String(gWho, idx);
     string orig = llList2String(gMsg, idx);
-    integer priv = llList2Integer(gPriv, idx);
-    integer retry = llList2Integer(gRet, idx);
+    integer flags = llList2Integer(gFlags, idx);
+    integer priv = (flags & F_PRIV) != 0;
+    integer retry = (flags & F_RETRY) != 0;
+    integer tst = (flags & F_TEST) != 0;
     string slang = llList2String(gSrc, idx);
-    integer tst = llList2Integer(gTst, idx);
     gReq = llDeleteSubList(gReq, idx, idx);
     gWho = llDeleteSubList(gWho, idx, idx);
     gMsg = llDeleteSubList(gMsg, idx, idx);
-    gPriv = llDeleteSubList(gPriv, idx, idx);
-    gRet = llDeleteSubList(gRet, idx, idx);
+    gFlags = llDeleteSubList(gFlags, idx, idx);
     gSrc = llDeleteSubList(gSrc, idx, idx);
-    gTst = llDeleteSubList(gTst, idx, idx);
 
     flagStatus(status);
     if (status == 429)
@@ -903,8 +912,8 @@ default
         if (done != "1" || gServer == "")
         {
             showStatus("Needs setup", <1.0, 1.0, 0.0>);
-            llOwnerSay("First-time setup: enter your translation server URL. If you are new to LibreTranslate, open the \"" +
-                HELP_CARD + "\" notecard in my contents first.");
+            llOwnerSay("First-time setup: enter your translation server URL. New to LibreTranslate? Open the \"" +
+                HELP_CARD + "\" notecard first.");
             askUrl();
         }
         else
