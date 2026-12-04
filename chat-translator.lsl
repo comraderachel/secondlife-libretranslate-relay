@@ -81,6 +81,7 @@ integer gMenuHandle = 0;
 integer gAskMode = 0;         // which question a text box is asking
 integer ASK_KEY = 0;
 integer ASK_URL = 1;
+integer ASK_TEST = 2;
 integer gPace = 2;            // seconds between requests, ~30/min
 integer gQueue = 3;           // max in-flight requests
 key     gTestReq = NULL_KEY;
@@ -90,6 +91,7 @@ list    gMsg = [];           // original text per in-flight request
 list    gPriv = [];          // owner-only display flag per request
 list    gRet = [];            // already-rerolled flag per request
 list    gSrc = [];            // speaker's shared viewer language per request
+list    gTst = [];            // test-mode flag per request
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
 
@@ -395,6 +397,17 @@ saveServer(string url)
     askKey();
 }
 
+askTest()
+{
+    gAskMode = ASK_TEST;
+    llListenRemove(gBoxHandle);
+    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
+    llTextBox(gOwner,
+        "Enter a line to test. It runs through the translator exactly as if a resident had said it; the outcome is reported to you only:",
+        BOX_CH);
+    llSetTimerEvent(120.0);
+}
+
 mainMenu()
 {
     llListenRemove(gMenuHandle);
@@ -415,7 +428,7 @@ mainMenu()
         "\nDebug: " + (string)DEBUG +
         "\nVersion: " + VERSION +
         "\n\nTranslating: nearby residents' local chat.",
-        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Clear Key", "Help"], MENU_CH);
+        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Clear Key", "Help"], MENU_CH);
 }
 
 targetMenu()
@@ -464,6 +477,7 @@ help()
         "- On/Off: pause or resume translating.\n" +
         "- Limits: request pacing and queue size. Raise to 60/min if your key and server allow it.\n" +
         "- Debug: show or hide the owner-only narration of sends and drops.\n" +
+        "- Test: type a line and see how the translator would handle it, reported to you only.\n" +
         "- Only nearby residents' channel 0 chat is translated. Your own chat is ignored.\n" +
         "- Lines that are already in the target language are not shown.\n" +
         "- Lone words are translated but shown to the owner only (common replies like si/oui/gracias post publicly).\n" +
@@ -494,7 +508,7 @@ testKey()
          P_BODYMAX, 16384], body);
 }
 
-sendTranslation(string name, string msg, integer priv, integer retry, string slang)
+sendTranslation(string name, string msg, integer priv, integer retry, string slang, integer tst)
 {
     integer now = llGetUnixTime();
     // global pacing; a reroll is the second half of the same
@@ -538,6 +552,25 @@ sendTranslation(string name, string msg, integer priv, integer retry, string sla
     gPriv += [priv];
     gRet += [retry];
     gSrc += [slang];
+    gTst += [tst];
+}
+
+// Owner test mode: run a line through the pipeline exactly as
+// if another resident had said it, but report the outcome to
+// the owner only, so testing never speaks in local chat.
+runTest(string msg)
+{
+    msg = llStringTrim(msg, STRING_TRIM);
+    if (msg == "") return;
+    integer v = needsTranslation(msg);
+    if (v == 0)
+    {
+        llOwnerSay("[test] heuristic skip: the box would not send this line.");
+        return;
+    }
+    llOwnerSay("[test] running through the pipeline" +
+        llList2String(["", " (single word: owner-only in a real run)"], v == 2) + ".");
+    sendTranslation("You (test)", msg, v == 2, FALSE, "", TRUE);
 }
 
 handleResponse(key id, integer status, string body)
@@ -566,12 +599,14 @@ handleResponse(key id, integer status, string body)
     integer priv = llList2Integer(gPriv, idx);
     integer retry = llList2Integer(gRet, idx);
     string slang = llList2String(gSrc, idx);
+    integer tst = llList2Integer(gTst, idx);
     gReq = llDeleteSubList(gReq, idx, idx);
     gWho = llDeleteSubList(gWho, idx, idx);
     gMsg = llDeleteSubList(gMsg, idx, idx);
     gPriv = llDeleteSubList(gPriv, idx, idx);
     gRet = llDeleteSubList(gRet, idx, idx);
     gSrc = llDeleteSubList(gSrc, idx, idx);
+    gTst = llDeleteSubList(gTst, idx, idx);
 
     if (status == 429)
     {
@@ -620,17 +655,17 @@ handleResponse(key id, integer status, string body)
             if (slang != "" && slang != det &&
                 llListFindList(CODES, [slang]) >= 0)
             {
-                if (DEBUG) llOwnerSay("[debug] unsure detection (" + det +
+                if (DEBUG || tst) llOwnerSay("[debug] unsure detection (" + det +
                     " " + conf + "), retrying with source " + slang + ": " + orig);
-                sendTranslation(name, orig, priv, TRUE, slang);
+                sendTranslation(name, orig, priv, TRUE, slang, tst);
                 return;
             }
-            if (DEBUG) llOwnerSay("[debug] unsure detection (" + det +
+            if (DEBUG || tst) llOwnerSay("[debug] unsure detection (" + det +
                 " " + conf + "), rolling again: " + orig);
-            sendTranslation(name, orig, priv, TRUE, "");
+            sendTranslation(name, orig, priv, TRUE, "", tst);
             return;
         }
-        if (DEBUG) llOwnerSay("[debug] dropped, " + det + " (" +
+        if (DEBUG || tst) llOwnerSay("[debug] dropped, " + det + " (" +
             conf + "): " + orig);
         return;
     }
@@ -642,7 +677,7 @@ handleResponse(key id, integer status, string body)
     // ("naïve café") can roll confidences this low.
     if (!priv && cf >= 0.0 && cf < MIN_CONF)
     {
-        if (DEBUG) llOwnerSay("[debug] dropped, low confidence " + det +
+        if (DEBUG || tst) llOwnerSay("[debug] dropped, low confidence " + det +
             " (" + conf + "): " + orig);
         return;
     }
@@ -653,7 +688,7 @@ handleResponse(key id, integer status, string body)
     if (llStringTrim(llToLower(txt), STRING_TRIM) ==
         llStringTrim(llToLower(orig), STRING_TRIM))
     {
-        if (DEBUG) llOwnerSay("[debug] dropped, no-op translation: " + orig);
+        if (DEBUG || tst) llOwnerSay("[debug] dropped, no-op translation: " + orig);
         return;
     }
     // a mostly-echoed "translation" means the model did not
@@ -675,10 +710,17 @@ handleResponse(key id, integer status, string body)
     }
     if (iw_n > 1 && hits * 2 > iw_n)
     {
-        if (DEBUG) llOwnerSay("[debug] dropped, untranslatable: " + orig);
+        if (DEBUG || tst) llOwnerSay("[debug] dropped, untranslatable: " + orig);
         return;
     }
-    if (DEBUG) llOwnerSay("[debug] show " + det + " (" + conf + "): " + orig);
+    if (DEBUG || tst) llOwnerSay("[debug] show " + det + " (" + conf + "): " + orig);
+    if (tst)
+    {
+        llOwnerSay("[test] result" +
+            llList2String([" (would say in local chat)", " (single word: owner-only in a real run)"], priv) +
+            ": [" + det + " > " + gTarget + "] " + name + ": " + txt);
+        return;
+    }
     if (priv)
         llOwnerSay("[" + det + " > " + gTarget + "] " + name + ": " + txt +
             " (single word, shown to you only)");
@@ -798,7 +840,7 @@ default
             integer v = needsTranslation(msg);
             // the speaker's shared viewer language, if any, rides
             // along to break unsure-detection ties
-            if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE, llGetAgentLanguage(id));
+            if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE, llGetAgentLanguage(id), FALSE);
             else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
             return;
         }
@@ -818,6 +860,11 @@ default
                     return;
                 }
                 saveServer(u);
+                return;
+            }
+            if (gAskMode == ASK_TEST)
+            {
+                runTest(msg);
                 return;
             }
             string k = llStringTrim(msg, STRING_TRIM);
@@ -859,6 +906,11 @@ default
             if (msg == "Server")
             {
                 askUrl();
+                return;
+            }
+            if (msg == "Test")
+            {
+                askTest();
                 return;
             }
             if (msg == "Limits")
