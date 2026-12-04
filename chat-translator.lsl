@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.6 (beta). The same version is shown at runtime
+// Version: 0.9.7 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.6";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.7";    // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -104,6 +104,7 @@ list    gSrc = [];            // speaker's shared viewer language per request
 list    gTst = [];            // test-mode flag per request
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
+string  gStatus = "";        // floating status text currently shown, "" = none
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
@@ -385,6 +386,26 @@ integer groupOwned()
     return llList2Key(own, 0) == llList2Key(own, 1);
 }
 
+// Floating status line. A healthy box shows no text at all;
+// when something is wrong (server unreachable, key rejected,
+// rate limited, needs setup) the box says so in floating text,
+// so the owner and anyone nearby can see it is not silently
+// ignoring chat. The line clears itself on the next successful
+// request. llSetText is a prim property that survives script
+// resets, so state_entry clears stale text explicitly.
+showStatus(string msg, vector color)
+{
+    if (msg == gStatus) return;      // avoid redundant updates
+    gStatus = msg;
+    llSetText(msg, color, 1.0);
+}
+
+clearStatus()
+{
+    gStatus = "";
+    llSetText("", ZERO_VECTOR, 0.0);
+}
+
 // TRUE if version b is newer than version a. Both are plain
 // dot-separated numbers (major.minor.patch); missing parts
 // count as zero. Text suffixes like "-beta" are ignored.
@@ -572,6 +593,35 @@ string maskedBody(string body)
     return llDumpList2String(llParseStringKeepNulls(body, [gKey], []), "[key]");
 }
 
+// One place that maps an HTTP status to the floating line:
+// 200 clears it, anything else shows the matching problem.
+// 499 is the viewer's own timeout, i.e. the server never
+// answered at all.
+flagStatus(integer status)
+{
+    if (status == 200)
+    {
+        clearStatus();
+        return;
+    }
+    if (status == 429)
+    {
+        showStatus("Rate limited by server", <1.0, 0.4, 0.0>);
+        return;
+    }
+    if (status == 401 || status == 403)
+    {
+        showStatus("API key rejected", <1.0, 0.15, 0.15>);
+        return;
+    }
+    if (status == 499 || status == 0)
+    {
+        showStatus("No server response", <1.0, 0.15, 0.15>);
+        return;
+    }
+    showStatus("Server error " + (string)status, <1.0, 0.15, 0.15>);
+}
+
 testKey()
 {
     if (gServer == "") return;
@@ -657,6 +707,7 @@ handleResponse(key id, integer status, string body)
     if (id == gTestReq)
     {
         gTestReq = NULL_KEY;
+        flagStatus(status);
         if (status == 200)
         {
             if (gKey == "") llOwnerSay("Server works without a key. Translator is ready.");
@@ -687,6 +738,7 @@ handleResponse(key id, integer status, string body)
     gSrc = llDeleteSubList(gSrc, idx, idx);
     gTst = llDeleteSubList(gTst, idx, idx);
 
+    flagStatus(status);
     if (status == 429)
     {
         llOwnerSay("Translator: server rate limit hit, some chat was skipped.");
@@ -713,6 +765,7 @@ handleResponse(key id, integer status, string body)
     string txt = llJsonGetValue(body, ["translatedText"]);
     if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
     {
+        showStatus("Server response error", <1.0, 0.15, 0.15>);
         llOwnerSay("Translator: unexpected server response.");
         return;
     }
@@ -830,6 +883,7 @@ default
         // with admin permission lists is on the roadmap.
         if (groupOwned())
         {
+            showStatus("Deeded to group: disabled", <1.0, 0.15, 0.15>);
             llSay(0, llGetObjectName() + ": this device does not function when deeded to a group. Take it back into personal ownership to configure it.");
             return;
         }
@@ -848,12 +902,14 @@ default
         string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
         if (done != "1" || gServer == "")
         {
+            showStatus("Needs setup", <1.0, 1.0, 0.0>);
             llOwnerSay("First-time setup: enter your translation server URL. If you are new to LibreTranslate, open the \"" +
                 HELP_CARD + "\" notecard in my contents first.");
             askUrl();
         }
         else
         {
+            clearStatus();      // llSetText survives script resets
             llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
         }
     }
