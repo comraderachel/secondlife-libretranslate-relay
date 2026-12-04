@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-03
+
+### Changed
+- The update check is now manual: the menu's Update button fetches the repository's VERSION file and reports the result, including up-to-date and unreachable cases. The automatic checks on startup and menu open were removed.
+
 ## [0.9.3] - 2026-12-03
 
 ### Added
