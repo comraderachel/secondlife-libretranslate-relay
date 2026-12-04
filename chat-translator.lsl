@@ -1,48 +1,48 @@
 // ============================================================
-// Opossum Labs - Local Chat Translator
-// Version: 0.9.9 (beta). The same version is shown at runtime
+// Opossum Labs - Local Chat Translator (translation core)
+// Version: 0.10.0 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
 // Open source, GPL-3.0 (see LICENSE in the repository).
 //
-// Translates nearby residents' channel-0 chat into your chosen
-// language through LibreTranslate. Works with the official
-// https://libretranslate.com/ service or your own server.
+// Translation core of the two-script product: this script
+// listens to nearby residents' channel-0 chat, runs the
+// zero-request heuristics, talks to the LibreTranslate server
+// and posts the translations. The touch menus, the first-setup
+// wizard, the resident opt-out dialogs, limits management and
+// the repository update check live in the companion
+// chat-translator-ui.lsl script in the same prim. Configuration
+// is shared through password-protected linkset data (TRKEY.*),
+// and the UI tells this core to reload after any change. The
+// product was split in two because the single script no longer
+// fit the runtime memory budget (repeated Stack-Heap
+// Collisions in the field).
 //
-// - First start: paste your translation server URL (the
-//   official libretranslate.com, your own server, or any
-//   managed LibreTranslate instance), then an API key, or
-//   submit the box blank for keyless operation if your
-//   server allows it.
-// - Server URL and API key are stored in password-protected
-//   linkset data (TRKEY.*), surviving script resets and
-//   inventory round trips; change them any time via the menu.
-//   The storage password ships in this open source script, so
-//   change STORE_PASS before deploying this script alongside
-//   scripts you do not trust. Transferring the object wipes
-//   the stored key.
 // - Listens to channel 0 (local chat) only, avatars only.
 //   Your own chat is never translated.
 // - Layer-1 heuristics skip lines that are plainly English or
-//   contain no text, so server requests are only spent on lines
-//   that might need translating.
-// - Server-side detection is the final arbiter: if a line turns
-//   out to already be in the target language, the result is
-//   dropped instead of displayed.
+//   contain no text, so server requests are only spent on
+//   lines that might need translating.
+// - Server-side detection is the final arbiter: if a line
+//   turns out to already be in the target language, the result
+//   is dropped instead of displayed.
+// - Floating text reports problems (no response, server error,
+//   rejected key, rate limit, needs setup); a healthy box
+//   shows no text at all.
 // ============================================================
 
-string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.9";    // beta until field-verified; 1.0.0 = first stable
-string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
+string VERSION  = "0.10.0";   // beta until field-verified; 1.0.0 = first stable
 
-integer BOX_CH  = -731855;   // llTextBox responses
-integer MENU_CH = -731856;   // dialog buttons
-integer OPT_CH  = -731857;   // resident opt-out dialog
-
-// Narrates every send and every silent drop to the owner while
-// TRUE. Toggle from the menu. Defaults off for release use.
-integer DEBUG = FALSE;
+// Link message numbers shared with the UI script, namespaced
+// into the product's channel range so unrelated scripts in
+// the linkset can ignore them. The UI script sends; this core
+// receives.
+integer LM_RELOAD  = 731850;  // re-read stored configuration
+integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
+integer LM_DEBUG   = 731852;  // "1"/"0"
+integer LM_TEST    = 731853;  // string = line to run through the pipeline
+integer LM_TESTKEY = 731854;  // run the server/key test request
 
 // Translations whose detected-language confidence is below
 // this (percent) are dropped on the public channel. Post-fix
@@ -62,53 +62,39 @@ integer P_METHOD    = 0;
 integer P_MIME      = 1;
 integer P_BODYMAX   = 2;
 
-// Linkset-data storage slots, readable only with this password.
-// The default is a placeholder: set your own value before
-// deploying this script in a linkset with scripts you do not
-// trust. Alone in the linkset, no other script can read the
-// data at all. Ownership transfer wipes these slots, and a
-// leaked key can be revoked on the server.
+// Linkset-data storage slots, written by the UI script and
+// read by both. Readable only with this password. Ownership
+// transfer wipes them (the UI script does the wiping).
 string STORE_KEY  = "TRKEY.api_key";
 string STORE_URL  = "TRKEY.api_url";
 string STORE_DONE = "TRKEY.setup_done";
 string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
+string STORE_TARGET = "TRKEY.target";
 string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
 string STORE_PASS = "ol-tr-v1";
 
 // ---------- state ----------
-
 key     gOwner;
 string  gKey = "";           // LibreTranslate API key, "" = keyless
-string  gServer = "";        // translate endpoint URL, "" = not chosen yet
+string  gServer = "";        // translate endpoint URL, "" = not set
 string  gTarget = "en";      // ISO code of the output language
 integer gOn = TRUE;
-integer gBoxHandle = 0;
-integer gMenuHandle = 0;
-integer gOptHandle = 0;
-integer gAskMode = 0;         // which question a text box is asking
-integer ASK_KEY = 0;
-integer ASK_URL = 1;
-integer ASK_TEST = 2;
-// per-request flag bits packed into gFlags; three parallel flag
-// lists cost three list elements per queued line, and the heap
-// is the tightest resource in LSL
-integer F_PRIV  = 1;         // owner-only display
-integer F_RETRY = 2;         // already rerolled once
-integer F_TEST  = 4;         // test mode
+integer DEBUG = FALSE;
 integer gPace = 2;            // seconds between requests, ~30/min
 integer gQueue = 3;           // max in-flight requests
 key     gTestReq = NULL_KEY;
-key     gVerReq = NULL_KEY;    // in-flight version check
-string  gVerNew = "";          // newer version found in the repository
+integer gLastSend = 0;       // unix time of last outgoing request
+integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
+string  gStatus = "";        // floating status text currently shown, "" = none
 list    gReq = [];           // in-flight HTTP request ids
 list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
 list    gFlags = [];         // packed per-request flags (F_PRIV/F_RETRY/F_TEST)
-list    gSrc = [];           // speaker's shared viewer language per request
-integer gLastSend = 0;       // unix time of last outgoing request
-integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
-string  gStatus = "";        // floating status text currently shown, "" = none
+list    gSrc = [];            // speaker's shared viewer language per request
+integer F_PRIV  = 1;         // owner-only display
+integer F_RETRY = 2;         // already rerolled once
+integer F_TEST  = 4;         // test mode
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
@@ -133,7 +119,6 @@ string FOREIGN_HINTS = " que el la un una es por para pero muy como esto je tu i
 // check: one definition instead of three identical copies.
 list SEPS = [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"];
 
-list LANGS = ["English","Spanish","French","German","Portuguese","Italian","Japanese","Russian","Dutch","Polish"];
 list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
 
 // ---------- helpers ----------
@@ -152,7 +137,7 @@ string hex4(integer v)
 }
 
 // JSON string escaper. Every character outside printable ASCII
-// is sent as a \uXXXX escape so the request body is pure ASCII
+// is sent as a \\uXXXX escape so the request body is pure ASCII
 // on the wire: field testing showed llHTTPRequest mangles
 // non-ASCII body text (accented input arrived corrupted and
 // the model translated garbage), while the server decodes JSON
@@ -176,36 +161,6 @@ string jsonEsc(string s)
         else out += llGetSubString(s, i, i);
     }
     return out;
-}
-
-// Accepts LibreTranslate's auto-generated UUID-style key
-// (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) or a raw hex key.
-integer validKey(string k)
-{
-    string compact = llDumpList2String(llParseString2List(k, ["-"], []), "");
-    integer n = llStringLength(compact);
-    if (n != 32 && n != 64) return FALSE;
-    string hex = "0123456789abcdef";
-    integer i;
-    for (i = 0; i < n; i++)
-    {
-        if (llSubStringIndex(hex, llGetSubString(compact, i, i)) < 0) return FALSE;
-    }
-    return TRUE;
-}
-
-// Checks a pasted server URL and normalizes it: the /translate
-// endpoint is appended if the user gave a bare host.
-string normalizeUrl(string u)
-{
-    u = llStringTrim(u, STRING_TRIM);
-    if (llStringLength(u) < 10) return "";
-    if (llGetSubString(u, 0, 7) != "https://" &&
-        llGetSubString(u, 0, 6) != "http://") return "";
-    if (llGetSubString(u, llStringLength(u) - 1, llStringLength(u) - 1) == "/")
-        u = llGetSubString(u, 0, llStringLength(u) - 2);
-    if (llGetSubString(u, -10, -1) != "/translate") u += "/translate";
-    return u;
 }
 
 // The response path re-encodes UTF-8 bytes as Latin-1: "naïve"
@@ -377,21 +332,7 @@ integer needsTranslation(string msg)
     return 1;
 }
 
-// ---------- UI ----------
-
-string keyState()
-{
-    if (gKey == "") return "none (keyless)";
-    return "set";
-}
-
-// TRUE when the object is deeded to a group: the owner key is
-// then the group's, so owner-only UI cannot work.
-integer groupOwned()
-{
-    list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
-    return llList2Key(own, 0) == llList2Key(own, 1);
-}
+// ---------- status ----------
 
 // Floating status line. A healthy box shows no text at all;
 // when something is wrong (server unreachable, key rejected,
@@ -411,201 +352,6 @@ clearStatus()
 {
     gStatus = "";
     llSetText("", ZERO_VECTOR, 0.0);
-}
-
-// TRUE if version b is newer than version a. Both are plain
-// dot-separated numbers (major.minor.patch); missing parts
-// count as zero. Text suffixes like "-beta" are ignored.
-integer isNewer(string a, string b)
-{
-    list pa = llParseString2List(a, ["."], []);
-    list pb = llParseString2List(b, ["."], []);
-    integer i;
-    for (i = 0; i < 3; i++)
-    {
-        integer da = (integer)llList2String(pa, i);
-        integer db = (integer)llList2String(pb, i);
-        if (db > da) return TRUE;
-        if (db < da) return FALSE;
-    }
-    return FALSE;
-}
-
-// Fetches the repository's VERSION file (a raw GitHub fetch,
-// not the API, so there are no API rate limits to share with
-// every other script in Second Life). The result lands in
-// gVerNew and surfaces in the menu and one owner notice.
-startVersionCheck()
-{
-    if (gVerReq != NULL_KEY) return;      // already in flight
-    gVerReq = llHTTPRequest(VERSION_URL,
-        [HTTP_METHOD, "GET", HTTP_VERBOSE_THROTTLE, FALSE], "");
-}
-
-// Shared setup for the owner text-box prompts: one listen on
-// the box channel plus the shared entry timeout. Deduplicated
-// from three copies to save bytecode heap.
-boxListen()
-{
-    llListenRemove(gBoxHandle);
-    gBoxHandle = llListen(BOX_CH, "", gOwner, "");
-    llSetTimerEvent(120.0);
-}
-
-// Shared setup for owner dialogs on the menu channel.
-menuListen()
-{
-    llListenRemove(gMenuHandle);
-    gMenuHandle = llListen(MENU_CH, "", gOwner, "");
-}
-
-askKey()
-{
-    gAskMode = ASK_KEY;
-    boxListen();
-    llTextBox(gOwner,
-        "Paste your API key, or leave blank / type none for keyless:",
-        BOX_CH);
-}
-
-askUrl()
-{
-    gAskMode = ASK_URL;
-    boxListen();
-    llTextBox(gOwner,
-        "Your server URL, e.g. https://libretranslate.com/translate or https://example.com:5000 (/translate added)",
-        BOX_CH);
-}
-
-saveServer(string url)
-{
-    gServer = url;
-    llLinksetDataWriteProtected(STORE_URL, gServer, STORE_PASS);
-    llOwnerSay("Server set to " + gServer);
-    llOwnerSay("Now the API key. Leave blank if none needed.");
-    askKey();
-}
-
-askTest()
-{
-    gAskMode = ASK_TEST;
-    boxListen();
-    llTextBox(gOwner,
-        "Line to test. It runs through the pipeline exactly like a resident line; results go to you only:",
-        BOX_CH);
-}
-
-// Resident opt-out: anyone except the owner can touch the box
-// and stop their own chat from being translated. One protected
-// linkset-data key per resident, off the script heap (the heap
-// is the scarce resource in LSL); checked before any other
-// filtering, so opted-out text never leaves the region.
-integer optedOut(key id)
-{
-    return llLinksetDataReadProtected(OPT_PREFIX + (string)id, STORE_PASS) != "";
-}
-
-askOptOut(key id)
-{
-    string stateTxt = "This device translates nearby local chat that is not in the target language.";
-    if (optedOut(id))
-        stateTxt = "You are opted out: your chat is never translated or sent to the server.";
-    llListenRemove(gOptHandle);
-    gOptHandle = llListen(OPT_CH, "", id, "");
-    llDialog(id,
-        "Opossum Labs Chat Translator\n\n" + stateTxt + "\n\nWhat would you like to do?",
-        ["Stop Translating Me", "Translate Me", "Never Mind"], OPT_CH);
-    llSetTimerEvent(120.0);
-}
-
-handleOptOut(key id, string msg)
-{
-    if (msg == "Stop Translating Me")
-    {
-        if (!optedOut(id))
-            llLinksetDataWriteProtected(OPT_PREFIX + (string)id, "1", STORE_PASS);
-        if (optedOut(id))
-            llInstantMessage(id, "Opted out. Your chat will not be translated or sent to the server.");
-        else
-            llInstantMessage(id, "The device's storage is full; ask the owner to make room.");
-    }
-    else if (msg == "Translate Me")
-    {
-        llLinksetDataDeleteProtected(OPT_PREFIX + (string)id, STORE_PASS);
-        llInstantMessage(id, "Opted back in. Your chat can be translated again.");
-    }
-}
-
-mainMenu()
-{
-    menuListen();
-    string on = "ON";
-    if (!gOn) on = "OFF";
-    integer ti = llListFindList(CODES, [gTarget]);
-    string lang = "English";
-    if (ti >= 0) lang = llList2String(LANGS, ti);
-    string srv = gServer;
-    if (srv == "") srv = "not set";
-    llDialog(gOwner,
-        llGetObjectName() + "\n\nStatus: " + on +
-        "\nTarget language: " + lang +
-        "\nServer: " + srv +
-        "\nAPI key: " + keyState() +
-        "\nLimits: 1 line/" + (string)gPace + "s, queue " + (string)gQueue +
-        "\nDebug: " + (string)DEBUG +
-        "\nVersion: " + VERSION +
-        llList2String(["", "\nUpdate available: " + gVerNew], gVerNew != "") +
-        "\n\nTranslating: nearby residents' local chat.",
-        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Update", "Clear Key", "Help"], MENU_CH);
-}
-
-targetMenu()
-{
-    menuListen();
-    list buttons = LANGS + ["Back"];
-    llDialog(gOwner, "Translate incoming chat into which language?", buttons, MENU_CH);
-}
-
-limitsMenu()
-{
-    menuListen();
-    llDialog(gOwner,
-        "Request limits protect your API budget.\n" +
-        "Current: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".\n\n" +
-        "60/min suits high-tier keys; bursts can still hit the region HTTP limit.",
-        ["30/min", "60/min", "Back"], MENU_CH);
-}
-
-setLimits(integer pace, integer queue)
-{
-    gPace = pace;
-    gQueue = queue;
-    llLinksetDataWriteProtected(STORE_PACE, (string)gPace, STORE_PASS);
-    llLinksetDataWriteProtected(STORE_QUEUE, (string)gQueue, STORE_PASS);
-    llOwnerSay("Limits set: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".");
-}
-
-help()
-{
-    // the full guide notecard if the creator stocked it in the prim
-    if (llGetInventoryType(HELP_CARD) == INVENTORY_NOTECARD)
-    {
-        llGiveInventory(gOwner, HELP_CARD);
-        llOwnerSay("Check the notecard that just opened for the full guide.");
-        return;
-    }
-    llOwnerSay(llGetObjectName() +
-        ": full instructions are in the repository: https://github.com/comraderachel/secondlife-libretranslate-relay");
-}
-
-// ---------- server ----------
-
-// debug view of a request body, with the API key masked out so
-// debug logs can be shared without leaking the key
-string maskedBody(string body)
-{
-    if (gKey == "") return body;
-    return llDumpList2String(llParseStringKeepNulls(body, [gKey], []), "[key]");
 }
 
 // One place that maps an HTTP status to the floating line:
@@ -635,6 +381,52 @@ flagStatus(integer status)
         return;
     }
     showStatus("Server error " + (string)status, <1.0, 0.15, 0.15>);
+}
+
+// ---------- configuration ----------
+
+// TRUE when the object is deeded to a group: the owner key is
+// then the group's, so owner-only UI cannot work.
+integer groupOwned()
+{
+    list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
+    return llList2Key(own, 0) == llList2Key(own, 1);
+}
+
+// Resident opt-out check: one protected linkset-data key per
+// resident, off the script heap (the heap is the scarce
+// resource in LSL); checked before any other filtering, so
+// opted-out text never leaves the region. The UI script writes
+// the entries; this core only reads them.
+integer optedOut(key id)
+{
+    return llLinksetDataReadProtected(OPT_PREFIX + (string)id, STORE_PASS) != "";
+}
+
+// Re-reads everything the UI script stores. Called at startup
+// and again on every LM_RELOAD after the owner changes
+// something, so a menu change takes effect without a reset.
+loadConfig()
+{
+    gKey = llLinksetDataReadProtected(STORE_KEY, STORE_PASS);
+    gServer = llLinksetDataReadProtected(STORE_URL, STORE_PASS);
+    if (llStringLength(gServer) < 10) gServer = "";
+    gPace = (integer)llLinksetDataReadProtected(STORE_PACE, STORE_PASS);
+    if (gPace < 1) gPace = 2;
+    gQueue = (integer)llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
+    if (gQueue < 1) gQueue = 3;
+    gTarget = llLinksetDataReadProtected(STORE_TARGET, STORE_PASS);
+    if (llListFindList(CODES, [gTarget]) < 0) gTarget = "en";
+}
+
+// ---------- server ----------
+
+// debug view of a request body, with the API key masked out so
+// debug logs can be shared without leaking the key
+string maskedBody(string body)
+{
+    if (gKey == "") return body;
+    return llDumpList2String(llParseStringKeepNulls(body, [gKey], []), "[key]");
 }
 
 testKey()
@@ -699,7 +491,8 @@ sendTranslation(string name, string msg, integer priv, integer retry, string sla
 
 // Owner test mode: run a line through the pipeline exactly as
 // if another resident had said it, but report the outcome to
-// the owner only, so testing never speaks in local chat.
+// the owner only, so testing never speaks in local chat. The
+// UI script asks for the line and forwards it via link message.
 runTest(string msg)
 {
     msg = llStringTrim(msg, STRING_TRIM);
@@ -886,9 +679,9 @@ default
     {
         gOwner = llGetOwner();
         // group-deed guard: when deeded, the owner key is the
-        // group's, so the menu, setup text boxes and all owner
-        // notices would target a non-avatar and vanish. Say so
-        // once in local chat and stay inert instead. Group mode
+        // group's, so owner notices would target a non-avatar
+        // and vanish. Say so once, show it in floating text and
+        // stay inert (no listen is ever registered). Group mode
         // with admin permission lists is on the roadmap.
         if (groupOwned())
         {
@@ -897,30 +690,16 @@ default
             return;
         }
         llListen(0, "", NULL_KEY, "");            // channel 0 only
-        string k = llLinksetDataReadProtected(STORE_KEY, STORE_PASS);
-        if (validKey(k)) gKey = k;
-        else gKey = "";
-        string u = llLinksetDataReadProtected(STORE_URL, STORE_PASS);
-        if (llStringLength(u) > 10) gServer = u;
-        string p = llLinksetDataReadProtected(STORE_PACE, STORE_PASS);
-        if (p != "") gPace = llList2Integer([p], 0);
-        if (gPace < 1) gPace = 2;
-        string q = llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
-        if (q != "") gQueue = llList2Integer([q], 0);
-        if (gQueue < 1) gQueue = 3;
+        loadConfig();
         string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
         if (done != "1" || gServer == "")
         {
+            // the UI script drives the first-time setup wizard
             showStatus("Needs setup", <1.0, 1.0, 0.0>);
-            llOwnerSay("First-time setup: enter your translation server URL. New to LibreTranslate? Open the \"" +
-                HELP_CARD + "\" notecard first.");
-            askUrl();
+            return;
         }
-        else
-        {
-            clearStatus();      // llSetText survives script resets
-            llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
-        }
+        clearStatus();      // llSetText survives script resets
+        llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
     }
 
     on_rez(integer param)
@@ -933,14 +712,19 @@ default
         if (change & CHANGED_OWNER)
         {
             // never hand the previous owner's server or key to a
-            // new owner; the wizard starts fresh for them
+            // new owner: wipe the stored config and every
+            // per-resident opt-out, then restart (chunked so the
+            // key list stays small). The UI script runs the same
+            // wipe in its own handler, so the pair stays correct
+            // no matter which script's event lands first; both
+            // then come back empty and the UI starts its wizard
+            // for the new owner.
             llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_URL, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_DONE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_PACE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
-            // wipe every per-resident opt-out entry; chunked so
-            // the key list stays small on a tight heap
+            llLinksetDataDeleteProtected(STORE_TARGET, STORE_PASS);
             integer found = TRUE;
             while (found)
             {
@@ -960,233 +744,73 @@ default
             }
             llResetScript();
         }
-        if (change & CHANGED_INVENTORY) llResetScript();
     }
 
-    touch_start(integer total)
+    link_message(integer from, integer num, string str, key id)
     {
-        if (groupOwned()) return;      // inert when deeded
-        if (llDetectedKey(0) == gOwner) mainMenu();
-        else askOptOut(llDetectedKey(0));
-    }
-
-    timer()
-    {
-        llSetTimerEvent(0.0);
-        if (gBoxHandle)
+        if (num == LM_RELOAD)
         {
-            llListenRemove(gBoxHandle);
-            gBoxHandle = 0;
-            llOwnerSay("Entry timed out. Touch > Server or Set Key.");
+            loadConfig();
+            return;
         }
-        if (gOptHandle)
+        if (num == LM_ONOFF)
         {
-            llListenRemove(gOptHandle);
-            gOptHandle = 0;
+            gOn = (str == "1");
+            return;
         }
+        if (num == LM_DEBUG)
+        {
+            DEBUG = (str == "1");
+            llOwnerSay("Debug narration " + llList2String(["off.", "on."], DEBUG) +
+                " Core free memory: " + (string)llGetFreeMemory() + " bytes.");
+            return;
+        }
+        if (num == LM_TEST)
+        {
+            runTest(str);
+            return;
+        }
+        if (num == LM_TESTKEY) testKey();
     }
 
     listen(integer chan, string name, key id, string msg)
     {
-        if (id != gOwner)
+        if (id == gOwner) return;                    // own chat never translated
+        if (chan != 0) return;                       // pipeline is channel 0
+        if (!gOn || gServer == "") return;          // paused or unconfigured
+        if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
+        if (optedOut(id)) return; // opted out, never sent
+        string speaker = llGetDisplayName(id);
+        if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
+        if (speaker == "") speaker = "Someone";
+        // chat-relay lines carry an English prefix
+        // ("[Discord] DarthBunny : hello") that pollutes
+        // language detection for the real message. Strip it
+        // before deciding and credit the relayed sender.
+        if (llGetSubString(msg, 0, 0) == "[")
         {
-            if (chan == OPT_CH)
+            integer rb = llSubStringIndex(msg, "]");
+            if (rb > 0)
             {
-                llListenRemove(gOptHandle);
-                gOptHandle = 0;
-                handleOptOut(id, msg);
-                return;
-            }
-            if (chan != 0) return;                        // UI is owner-only
-            if (!gOn || gServer == "") return;            // keyless is allowed
-            if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
-            if (optedOut(id)) return; // opted out, never sent
-            string speaker = llGetDisplayName(id);
-            if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
-            if (speaker == "") speaker = "Someone";
-            // chat-relay lines carry an English prefix
-            // ("[Discord] DarthBunny : hello") that pollutes
-            // language detection for the real message. Strip it
-            // before deciding and credit the relayed sender.
-            if (llGetSubString(msg, 0, 0) == "[")
-            {
-                integer rb = llSubStringIndex(msg, "]");
-                if (rb > 0)
+                integer rc = llSubStringIndex(msg, " : ");
+                if (rc > rb)
                 {
-                    integer rc = llSubStringIndex(msg, " : ");
-                    if (rc > rb)
-                    {
-                        string relay = llStringTrim(
-                            llGetSubString(msg, rb + 2, rc - 1), STRING_TRIM);
-                        if (llStringLength(relay) > 0) speaker = relay + " (Discord)";
-                        msg = llStringTrim(llGetSubString(msg, rc + 3, -1), STRING_TRIM);
-                    }
+                    string relay = llStringTrim(
+                        llGetSubString(msg, rb + 2, rc - 1), STRING_TRIM);
+                    if (llStringLength(relay) > 0) speaker = relay + " (Discord)";
+                    msg = llStringTrim(llGetSubString(msg, rc + 3, -1), STRING_TRIM);
                 }
             }
-            integer v = needsTranslation(msg);
-            // the speaker's shared viewer language, if any, rides
-            // along to break unsure-detection ties
-            if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE, llGetAgentLanguage(id), FALSE);
-            else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
-            return;
         }
-
-        if (chan == BOX_CH)
-        {
-            llListenRemove(gBoxHandle);
-            gBoxHandle = 0;
-            llSetTimerEvent(0.0);
-            if (gAskMode == ASK_URL)
-            {
-                string u = normalizeUrl(msg);
-                if (u == "")
-                {
-                    llOwnerSay("That does not look like a server URL. It must start with http:// or https://.");
-                    askUrl();
-                    return;
-                }
-                saveServer(u);
-                return;
-            }
-            if (gAskMode == ASK_TEST)
-            {
-                runTest(msg);
-                return;
-            }
-            string k = llStringTrim(msg, STRING_TRIM);
-            if (k == "" || llToLower(k) == "none")
-            {
-                // keyless operation: some self-hosted servers need no key
-                llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
-                gKey = "";
-                llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
-                llOwnerSay("No key it is. Testing the server...");
-                testKey();
-                return;
-            }
-            if (!validKey(k))
-            {
-                llOwnerSay("That does not look like a valid API key. Try Set Key again.");
-                return;
-            }
-            gKey = k;
-            llLinksetDataWriteProtected(STORE_KEY, gKey, STORE_PASS);
-            llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
-            llOwnerSay("API key saved. Testing it...");
-            testKey();
-            return;
-        }
-
-        if (chan == MENU_CH)
-        {
-            if (msg == "Target")
-            {
-                targetMenu();
-                return;
-            }
-            if (msg == "Set Key")
-            {
-                askKey();
-                return;
-            }
-            if (msg == "Server")
-            {
-                askUrl();
-                return;
-            }
-            if (msg == "Test")
-            {
-                askTest();
-                return;
-            }
-            if (msg == "Update")
-            {
-                llOwnerSay("Checking the repository for updates...");
-                startVersionCheck();
-                return;
-            }
-            if (msg == "Limits")
-            {
-                limitsMenu();
-                return;
-            }
-            if (msg == "30/min")
-            {
-                setLimits(2, 3);
-            }
-            else if (msg == "60/min")
-            {
-                setLimits(1, 6);
-            }
-            if (msg == "Help")
-            {
-                help();
-                return;
-            }
-            if (msg == "Back")
-            {
-                mainMenu();
-                return;
-            }
-            if (msg == "On/Off")
-            {
-                gOn = !gOn;
-                if (gOn) llOwnerSay("Translating enabled.");
-                else llOwnerSay("Translating paused.");
-            }
-            else if (msg == "Clear Key")
-            {
-                llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
-                gKey = "";
-                llOwnerSay("API key cleared. Touch > Set Key.");
-            }
-            else if (msg == "Debug")
-            {
-                DEBUG = !DEBUG;
-                llOwnerSay("Debug narration " + llList2String(["off.", "on."], DEBUG) +
-                    " Free memory: " + (string)llGetFreeMemory() + " bytes.");
-            }
-            else
-            {
-                integer li = llListFindList(LANGS, [msg]);
-                if (li >= 0)
-                {
-                    gTarget = llList2String(CODES, li);
-                    llOwnerSay("Translations now target " + msg + ".");
-                }
-            }
-            mainMenu();
-        }
+        integer v = needsTranslation(msg);
+        // the speaker's shared viewer language, if any, rides
+        // along to break unsure-detection ties
+        if (v > 0) sendTranslation(speaker, msg, v == 2, FALSE, llGetAgentLanguage(id), FALSE);
+        else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
     }
 
     http_response(key id, integer status, list meta, string body)
     {
-        if (id == gVerReq)
-        {
-            gVerReq = NULL_KEY;
-            if (status == 200)
-            {
-                string v = llStringTrim(body, STRING_TRIM);
-                if (llStringLength(v) > 0 && llStringLength(v) < 12 &&
-                    v != VERSION && isNewer(VERSION, v))
-                {
-                    gVerNew = v;
-                    llOwnerSay("Update available: " + v +
-                        " (yours: " + VERSION + ").");
-                }
-                else
-                {
-                    gVerNew = "";
-                    llOwnerSay("Up to date: " + VERSION + ".");
-                }
-            }
-            else
-            {
-                llOwnerSay("Update check failed (HTTP " +
-                    (string)status + ").");
-            }
-            return;
-        }
         handleResponse(id, status, body);
     }
 }
