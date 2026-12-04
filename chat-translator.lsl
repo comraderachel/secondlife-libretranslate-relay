@@ -558,12 +558,8 @@ help()
         llOwnerSay("Check the notecard that just opened for the full guide.");
         return;
     }
-    llOwnerSay(llGetObjectName() + ":\n" +
-        "- Touch for the menu. Set Server (URL), Set Key (or blank for keyless), then pick Target.\n" +
-        "- On/Off, Limits (pacing), Debug (narration), Test (rehearse a line), Update (check for a newer version).\n" +
-        "- Clear Key before selling or gifting this unit.\n" +
-        "- Nearby residents' channel 0 chat only; your own chat is ignored, and anyone may touch to opt out.\n" +
-        "- Translations post as [xx > yy] Name: text");
+    llOwnerSay(llGetObjectName() +
+        ": full instructions are in the repository: https://github.com/comraderachel/secondlife-libretranslate-relay");
 }
 
 // ---------- server ----------
