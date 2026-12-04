@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.10.1 (beta). The same version is shown at runtime
+// Version: 0.10.2 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,7 +32,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.10.1";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.2";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -52,6 +52,15 @@ integer LM_TESTKEY = 731854;  // run the server/key test request
 // So 60 splits the classes with margin on both sides. Tune
 // with the confidence numbers the debug narration prints.
 integer MIN_CONF = 60;
+
+// Confidence bar for very short lines (one or two words).
+// CLD2 is confidently wrong on short strings: a field name
+// call ("nini razzy") read as Polish over the 60 bar and the
+// box posted a garbage translation; "oki" once read pl 100.
+// Short lines must be nearly certain before they post
+// publicly; real short words ("pobrecito", "danke") roll
+// 90-100 and still clear it.
+integer SHORT_CONF = 90;
 
 // llHTTPRequest parameter ids, defined explicitly so the script
 // compiles even where the built-in constants are missing.
@@ -99,10 +108,11 @@ integer F_TEST  = 4;         // test mode
 // target language is English. Single most common words only.
 string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did dont cant wont should would could not no me my mine our ours we us they them he she his her hers there here with for from about just like love know think get got go going goes come came back now then than so very really oh hey hi ok okay yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
 
-// Lone words worth posting publicly even though lone words are
-// normally shown to the owner only: the universal replies and
-// courtesies ("si", "oui", "gracias"). Pad with spaces and
-// match whole-word, like ENGLISH_MARKERS.
+// Universal reply and courtesy words ("si", "oui", "gracias"):
+// always sent to the server even though lone words face the
+// short-line confidence bar, because courtesies carry real
+// translation value. Pad with spaces and match whole-word,
+// like ENGLISH_MARKERS.
 string REPLY_WORDS = " si ja da oui hai nein nyet hola adios ciao danke gracias merci bitte salut grazie prego";
 
 // Words that are not English but are very common in languages
@@ -609,11 +619,16 @@ handleResponse(key id, integer status, string body)
     }
     // the detector is not sure what language this is, and unsure
     // guesses on nonsense produce garbage translations, so
-    // low-confidence lines are dropped. Since 0.10.1 this also
-    // covers lone words: a single word only posts publicly when
-    // the detection is confident, which is what keeps
-    // misdetected names and nonsense out of local chat.
-    if (cf >= 0.0 && cf < MIN_CONF)
+    // low-confidence lines are dropped. Very short lines (one or
+    // two words, e.g. a name call like "nini razzy") face a
+    // higher bar: short strings are exactly where the detector
+    // is confidently wrong, while real short words still clear
+    // it.
+    list iw = llParseString2List(llToLower(orig), SEPS, []);
+    integer iw_n = llGetListLength(iw);
+    integer minconf = MIN_CONF;
+    if (iw_n < 3) minconf = SHORT_CONF;
+    if (cf >= 0.0 && cf < minconf)
     {
         if (DEBUG || tst) llOwnerSay("[debug] dropped, low conf " + det +
             " (" + conf + "): " + orig);
@@ -635,9 +650,7 @@ handleResponse(key id, integer status, string body)
     // Real translations echo little besides names, so drop lines
     // where more than half the input words appear in the output
     // unchanged.
-    list iw = llParseString2List(llToLower(orig), SEPS, []);
     list ow = llParseString2List(llToLower(txt), SEPS, []);
-    integer iw_n = llGetListLength(iw);
     integer hits = 0;
     integer k;
     for (k = 0; k < iw_n; k++)
