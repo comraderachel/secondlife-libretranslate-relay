@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.2 (beta). The same version is shown at runtime
+// Version: 0.9.3 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,8 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.2";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.3";    // beta until field-verified; 1.0.0 = first stable
+string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
 integer MENU_CH = -731856;   // dialog buttons
@@ -92,6 +93,8 @@ integer ASK_TEST = 2;
 integer gPace = 2;            // seconds between requests, ~30/min
 integer gQueue = 3;           // max in-flight requests
 key     gTestReq = NULL_KEY;
+key     gVerReq = NULL_KEY;    // in-flight version check
+string  gVerNew = "";          // newer version found in the repository
 list    gReq = [];           // in-flight HTTP request ids
 list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
@@ -383,6 +386,35 @@ integer groupOwned()
     return llList2Key(own, 0) == llList2Key(own, 1);
 }
 
+// TRUE if version b is newer than version a. Both are plain
+// dot-separated numbers (major.minor.patch); missing parts
+// count as zero. Text suffixes like "-beta" are ignored.
+integer isNewer(string a, string b)
+{
+    list pa = llParseString2List(a, ["."], []);
+    list pb = llParseString2List(b, ["."], []);
+    integer i;
+    for (i = 0; i < 3; i++)
+    {
+        integer da = (integer)llList2String(pa, i);
+        integer db = (integer)llList2String(pb, i);
+        if (db > da) return TRUE;
+        if (db < da) return FALSE;
+    }
+    return FALSE;
+}
+
+// Fetches the repository's VERSION file (a raw GitHub fetch,
+// not the API, so there are no API rate limits to share with
+// every other script in Second Life). The result lands in
+// gVerNew and surfaces in the menu and one owner notice.
+startVersionCheck()
+{
+    if (gVerReq != NULL_KEY) return;      // already in flight
+    gVerReq = llHTTPRequest(VERSION_URL,
+        [HTTP_METHOD, "GET", HTTP_VERBOSE_THROTTLE, FALSE], "");
+}
+
 askKey()
 {
     gAskMode = ASK_KEY;
@@ -482,6 +514,7 @@ handleOptOut(key id, string msg)
 
 mainMenu()
 {
+    startVersionCheck();
     llListenRemove(gMenuHandle);
     gMenuHandle = llListen(MENU_CH, "", gOwner, "");
     string on = "ON";
@@ -499,6 +532,7 @@ mainMenu()
         "\nLimits: 1 line/" + (string)gPace + "s, queue " + (string)gQueue +
         "\nDebug: " + (string)DEBUG +
         "\nVersion: " + VERSION +
+        llList2String(["", "\nUpdate available: " + gVerNew], gVerNew != "") +
         "\n\nTranslating: nearby residents' local chat.",
         ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Clear Key", "Help"], MENU_CH);
 }
@@ -853,6 +887,7 @@ default
         else
         {
             llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
+            startVersionCheck();
         }
     }
 
@@ -1070,6 +1105,22 @@ default
 
     http_response(key id, integer status, list meta, string body)
     {
+        if (id == gVerReq)
+        {
+            gVerReq = NULL_KEY;
+            if (status == 200)
+            {
+                string v = llStringTrim(body, STRING_TRIM);
+                if (llStringLength(v) > 0 && llStringLength(v) < 12 &&
+                    v != VERSION && isNewer(VERSION, v))
+                {
+                    gVerNew = v;
+                    llOwnerSay("Update available: version " + v +
+                        " is published in the repository. Yours is " + VERSION + ".");
+                }
+            }
+            return;
+        }
         handleResponse(id, status, body);
     }
 }
