@@ -34,6 +34,8 @@ The /translate endpoint is appended automatically if you leave it off.
 
 On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Update (check the repository for a newer version), Clear Key, Help.
 
+The object shows floating text when something is wrong (needs setup, no server response, server error, API key rejected, rate limited, deeded to group). A healthy box shows no text at all: the status line clears itself on the next successful request.
+
 ## How it filters chat
 
 The script was tuned on live field logs from a working venue. In order, cheaply first:
