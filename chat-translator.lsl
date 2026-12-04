@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator
-// Version: 0.9.3 (beta). The same version is shown at runtime
+// Version: 0.9.4 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -33,7 +33,7 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.3";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.4";    // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 
 integer BOX_CH  = -731855;   // llTextBox responses
@@ -514,7 +514,6 @@ handleOptOut(key id, string msg)
 
 mainMenu()
 {
-    startVersionCheck();
     llListenRemove(gMenuHandle);
     gMenuHandle = llListen(MENU_CH, "", gOwner, "");
     string on = "ON";
@@ -534,7 +533,7 @@ mainMenu()
         "\nVersion: " + VERSION +
         llList2String(["", "\nUpdate available: " + gVerNew], gVerNew != "") +
         "\n\nTranslating: nearby residents' local chat.",
-        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Clear Key", "Help"], MENU_CH);
+        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Update", "Clear Key", "Help"], MENU_CH);
 }
 
 targetMenu()
@@ -584,6 +583,7 @@ help()
         "- Limits: request pacing and queue size. Raise to 60/min if your key and server allow it.\n" +
         "- Debug: show or hide the owner-only narration of sends and drops.\n" +
         "- Test: type a line and see how the translator would handle it, reported to you only.\n" +
+        "- Update: check the repository for a newer version.\n" +
         "- Residents who touch the device can opt their own chat out of translation.\n" +
         "- Only nearby residents' channel 0 chat is translated. Your own chat is ignored.\n" +
         "- Lines that are already in the target language are not shown.\n" +
@@ -887,7 +887,6 @@ default
         else
         {
             llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
-            startVersionCheck();
         }
     }
 
@@ -1049,6 +1048,12 @@ default
                 askTest();
                 return;
             }
+            if (msg == "Update")
+            {
+                llOwnerSay("Checking the repository for updates...");
+                startVersionCheck();
+                return;
+            }
             if (msg == "Limits")
             {
                 limitsMenu();
@@ -1118,6 +1123,16 @@ default
                     llOwnerSay("Update available: version " + v +
                         " is published in the repository. Yours is " + VERSION + ".");
                 }
+                else
+                {
+                    gVerNew = "";
+                    llOwnerSay("You are up to date: version " + VERSION + ".");
+                }
+            }
+            else
+            {
+                llOwnerSay("Update check failed: could not reach the repository (HTTP " +
+                    (string)status + ").");
             }
             return;
         }
