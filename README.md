@@ -32,7 +32,7 @@ The /translate endpoint is appended automatically if you leave it off.
 
 ## Menu (touch the object)
 
-On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Clear Key, Help.
+On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Clear Key, Help.
 
 ## How it filters chat
 
