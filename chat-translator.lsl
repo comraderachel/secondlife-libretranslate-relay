@@ -29,10 +29,11 @@
 // ============================================================
 
 string HELP_CARD = "Translator Help";
-string VERSION  = "0.9.1";    // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.9.2";    // beta until field-verified; 1.0.0 = first stable
 
 integer BOX_CH  = -731855;   // llTextBox responses
 integer MENU_CH = -731856;   // dialog buttons
+integer OPT_CH  = -731857;   // resident opt-out dialog
 
 // Narrates every send and every silent drop to the owner while
 // TRUE. Toggle from the menu. Defaults off for release use.
@@ -67,6 +68,7 @@ string STORE_URL  = "TRKEY.api_url";
 string STORE_DONE = "TRKEY.setup_done";
 string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
+string STORE_OPT  = "TRKEY.optout";
 string STORE_PASS = "ol-tr-v1";
 
 // ---------- state ----------
@@ -78,6 +80,7 @@ string  gTarget = "en";      // ISO code of the output language
 integer gOn = TRUE;
 integer gBoxHandle = 0;
 integer gMenuHandle = 0;
+integer gOptHandle = 0;
 integer gAskMode = 0;         // which question a text box is asking
 integer ASK_KEY = 0;
 integer ASK_URL = 1;
@@ -92,6 +95,7 @@ list    gPriv = [];          // owner-only display flag per request
 list    gRet = [];            // already-rerolled flag per request
 list    gSrc = [];            // speaker's shared viewer language per request
 list    gTst = [];            // test-mode flag per request
+list    gOptOut = [];         // avatar keys opted out of translation
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
 
@@ -367,6 +371,14 @@ string keyState()
     return "set";
 }
 
+// TRUE when the object is deeded to a group: the owner key is
+// then the group's, so owner-only UI cannot work.
+integer groupOwned()
+{
+    list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
+    return llList2Key(own, 0) == llList2Key(own, 1);
+}
+
 askKey()
 {
     gAskMode = ASK_KEY;
@@ -407,6 +419,61 @@ askTest()
         "Enter a line to test. It runs through the translator exactly as if a resident had said it; the outcome is reported to you only:",
         BOX_CH);
     llSetTimerEvent(120.0);
+}
+
+// Resident opt-out: anyone except the owner can touch the box
+// and stop their own chat from being translated. Their keys are
+// kept in protected linkset data and checked before any other
+// filtering, so opted-out text never leaves the region.
+saveOptOut()
+{
+    string csv = "";
+    integer n = llGetListLength(gOptOut);
+    integer i;
+    for (i = 0; i < n; i++)
+    {
+        if (i) csv += ",";
+        csv += (string)llList2Key(gOptOut, i);
+    }
+    llLinksetDataWriteProtected(STORE_OPT, csv, STORE_PASS);
+}
+
+askOptOut(key id)
+{
+    string stateTxt = "Your nearby local chat is translated by this device when it is not in the target language.";
+    if (llListFindList(gOptOut, [id]) >= 0)
+        stateTxt = "You are opted out: your chat is not translated and is never sent to the translation server.";
+    llListenRemove(gOptHandle);
+    gOptHandle = llListen(OPT_CH, "", id, "");
+    llDialog(id,
+        "Opossum Labs Chat Translator\n\n" + stateTxt + "\n\nWhat would you like to do?",
+        ["Stop Translating Me", "Translate Me", "Never Mind"], OPT_CH);
+    llSetTimerEvent(120.0);
+}
+
+handleOptOut(key id, string msg)
+{
+    if (msg == "Stop Translating Me")
+    {
+        if (llListFindList(gOptOut, [id]) < 0)
+        {
+            gOptOut += [id];
+            if (llGetListLength(gOptOut) > 100)
+                gOptOut = llDeleteSubList(gOptOut, 0, 0); // oldest out
+            saveOptOut();
+        }
+        llInstantMessage(id, "Opted out. This device will not translate your chat or send it to the translation server.");
+    }
+    else if (msg == "Translate Me")
+    {
+        integer i = llListFindList(gOptOut, [id]);
+        if (i >= 0)
+        {
+            gOptOut = llDeleteSubList(gOptOut, i, i);
+            saveOptOut();
+        }
+        llInstantMessage(id, "Opted back in. Your chat can be translated again when needed.");
+    }
 }
 
 mainMenu()
@@ -479,6 +546,7 @@ help()
         "- Limits: request pacing and queue size. Raise to 60/min if your key and server allow it.\n" +
         "- Debug: show or hide the owner-only narration of sends and drops.\n" +
         "- Test: type a line and see how the translator would handle it, reported to you only.\n" +
+        "- Residents who touch the device can opt their own chat out of translation.\n" +
         "- Only nearby residents' channel 0 chat is translated. Your own chat is ignored.\n" +
         "- Lines that are already in the target language are not shown.\n" +
         "- Lone words are translated but shown to the owner only (common replies like si/oui/gracias post publicly).\n" +
@@ -742,8 +810,7 @@ default
         // notices would target a non-avatar and vanish. Say so
         // once in local chat and stay inert instead. Group mode
         // with admin permission lists is on the roadmap.
-        list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
-        if (llList2Key(own, 0) == llList2Key(own, 1))
+        if (groupOwned())
         {
             llSay(0, llGetObjectName() + ": this device does not function when deeded to a group. Take it back into personal ownership to configure it.");
             return;
@@ -760,6 +827,18 @@ default
         string q = llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
         if (q != "") gQueue = llList2Integer([q], 0);
         if (gQueue < 1) gQueue = 3;
+        string o = llLinksetDataReadProtected(STORE_OPT, STORE_PASS);
+        if (o != "")
+        {
+            list ks = llParseString2List(o, [","], []);
+            integer n = llGetListLength(ks);
+            integer i;
+            for (i = 0; i < n; i++)
+            {
+                string kk = llStringTrim(llList2String(ks, i), STRING_TRIM);
+                if (kk != "") gOptOut += [(key)kk];
+            }
+        }
         string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
         if (done != "1" || gServer == "")
         {
@@ -789,6 +868,7 @@ default
             llLinksetDataDeleteProtected(STORE_DONE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_PACE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_OPT, STORE_PASS);
             llResetScript();
         }
         if (change & CHANGED_INVENTORY) llResetScript();
@@ -796,7 +876,9 @@ default
 
     touch_start(integer total)
     {
+        if (groupOwned()) return;      // inert when deeded
         if (llDetectedKey(0) == gOwner) mainMenu();
+        else askOptOut(llDetectedKey(0));
     }
 
     timer()
@@ -808,15 +890,28 @@ default
             gBoxHandle = 0;
             llOwnerSay("Entry timed out. Touch me and choose Server or Set Key when ready.");
         }
+        if (gOptHandle)
+        {
+            llListenRemove(gOptHandle);
+            gOptHandle = 0;
+        }
     }
 
     listen(integer chan, string name, key id, string msg)
     {
         if (id != gOwner)
         {
+            if (chan == OPT_CH)
+            {
+                llListenRemove(gOptHandle);
+                gOptHandle = 0;
+                handleOptOut(id, msg);
+                return;
+            }
             if (chan != 0) return;                        // UI is owner-only
             if (!gOn || gServer == "") return;            // keyless is allowed
             if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
+            if (llListFindList(gOptOut, [id]) >= 0) return; // opted out
             string speaker = llGetDisplayName(id);
             if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
             if (speaker == "") speaker = "Someone";
