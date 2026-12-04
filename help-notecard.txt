@@ -24,6 +24,10 @@ Opted-out chat is never translated and never sent to the
 translation server. Touch again and choose Translate Me to
 return. Opt-outs are kept on the device and survive restarts.
 
+When the owner opens the menu the device quietly checks the
+online repository for a newer version and shows an update
+notice if one exists.
+
 =====================================================
 
 FIRST SETUP (SERVER)
