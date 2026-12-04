@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-04
+
+### Added
+- Floating status text (llSetText): when something is wrong the box now says so above the prim, so the owner and bystanders can see it is not silently ignoring chat. States: "Needs setup" (yellow), "No server response", "Server error <code>", "API key rejected", "Deeded to group: disabled", "Server response error" (red), "Rate limited by server" (orange). A healthy box shows no text at all; any successful request clears the line again, and startup clears text left over from before a script reset (llSetText is a prim property).
+
 ## [0.9.6] - 2026-12-03
 
 ### Changed
