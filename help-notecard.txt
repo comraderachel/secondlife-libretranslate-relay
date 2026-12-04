@@ -27,6 +27,13 @@ return. Opt-outs are kept on the device and survive restarts.
 The menu's Update button checks the online repository for a
 newer version and reports the result to the owner.
 
+When the device cannot translate because something is wrong
+(no server response, a server error, a rejected API key, a
+rate limit, or first-time setup), it shows the problem as
+floating text above the box. When everything works it shows
+no text at all: the status line clears itself on the next
+successful request.
+
 =====================================================
 
 FIRST SETUP (SERVER)
