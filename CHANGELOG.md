@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-05
+
+### Fixed
+- The reverse listener enrolled but never delivered: with BATCH_CHARS cut to 64 in 0.15.1, any chat line longer than 64 characters could never join a batch, so it sat at the head of the queue forever and every tick sent an empty q array (the one 148-byte request in the field log), whose empty response delivered nothing, silently. flushDue now always takes the first line of the head language even when it alone exceeds the batch cap, so the queue always drains; BATCH_CHARS is 192 again. The per-element metadata (speaker name, original text, speaker key) moved out of the JSON body into a parallel list (gReqBatch), so the request body only carries the q array and stays under the wire cap. Debug narration now also logs each response with its element count. Core and UI changes are a version bump only.
+
 ## [0.15.3] - 2026-12-05
 
 ### Fixed
