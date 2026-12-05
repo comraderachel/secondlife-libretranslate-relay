@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.14.3] - 2026-12-05
+
+### Fixed
+- The reverse script failed to compile with a syntax error at the HINTS_ALL line: LSL global initializers must be constant expressions and cannot reference other global variables, so `string HINTS_ALL = HINT_ES + HINT_FR + ...` never compiled (in the script since 0.12.0, never compiled in-world until now). HINTS_ALL is now declared without an initializer and built once in state_entry. A full audit of all three scripts found no other global-to-global initializer, no duplicate local declarations, no unterminated string literals, and no trailing commas in list literals. Core and UI changes are a version bump only.
+
 ## [0.14.2] - 2026-12-05
 
 ### Fixed
