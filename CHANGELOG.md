@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-05
+
+### Fixed
+- 0.15.0 runs without a collision, but the field readings showed too little headroom left: reverse 5,424 bytes free, UI 5,404 (core 11,946, which the calibrated model predicts to within 2 bytes; the model underestimates the two dialog-heavy scripts, so margin matters). The reverse script was cut further to 30.7KB source: the per-language hint-word system is gone (HINT_* strings, anyHintOf, hintList, the gWHintAny path; the server-side no-op check still drops same-language lines at delivery), the echo check in deliverElement is gone (the no-op check stays), the language-budget refusal no longer lists the active languages, and the caps tightened to QUEUE_MAX 4, BATCH_CHARS 64, P_BODYMAX 1024, so the worst burst spike is about 4KB. The UI's language picker no longer pages (up to nine languages plus Never Mind on one dialog). Core change is a version bump only.
+
 ## [0.15.0] - 2026-12-05
 
 ### Fixed
