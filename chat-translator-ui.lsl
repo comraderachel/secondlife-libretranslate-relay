@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.15.0 (beta). The same version is shown at runtime
+// Version: 0.15.1 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -35,7 +35,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.15.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.1";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -150,7 +150,6 @@ integer gLangHandle = 0;         // visitor language-picker listen
 key     gLangAv = NULL_KEY;
 list    gPickCodes = [];         // languages offered in the open picker
 list    gPickNames = [];
-integer gLangPage = 0;
 string  gLangLang = "";          // visitor language of the open picker
 
 // ---------- helpers ----------
@@ -546,11 +545,12 @@ closeLang()
 }
 
 // The visitor's language picker, hosted here (not in the
-// reverse listener, which runs near the memory cap): paged
-// language names like the owner's target menu, minus the
-// public target language. The prompt is localized to the
-// visitor's shared viewer language; the buttons are language
-// names, the selection itself.
+// reverse listener, which runs near the memory cap): up to
+// nine language names plus Never Mind, minus the public
+// target language (twelve buttons is the viewer's cap, and
+// this script has to stay small). The prompt is localized to
+// the visitor's shared viewer language; the buttons are
+// language names, the selection itself.
 langMenu(key id)
 {
     refreshLangs();
@@ -559,7 +559,7 @@ langMenu(key id)
     list names = [];
     integer i;
     integer n = llGetListLength(gLangCodes);
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n && i < 9; i++)
     {
         string c = llList2String(gLangCodes, i);
         if (c != gTarget)
@@ -575,44 +575,22 @@ langMenu(key id)
     list T = trAll(vl);
     string nmBtn = llList2String(T, SET_BTN_STOP + 3);
     if (utf8Bytes(nmBtn) > 24) nmBtn = llList2String(UI_SET, SET_BTN_STOP + 3);
-    integer n2 = llGetListLength(names);
     list buttons = [];
-    integer pages = 1;
-    string txt = "";
-    if (n2 <= 9)
+    integer n2 = llGetListLength(names);
+    for (i = 0; i < n2; i++)
     {
-        gLangPage = 0;
-        buttons = names + [nmBtn];
+        string b = llList2String(names, i);
+        if (utf8Bytes(b) > 24) b = llList2String(codes, i);
+        buttons += [b];
     }
-    else
-    {
-        pages = (n2 + 8) / 9;    // 9 names + Never Mind + nav = 12 buttons
-        if (gLangPage < 0) gLangPage = 0;
-        if (gLangPage >= pages) gLangPage = pages - 1;
-        integer first = gLangPage * 9;
-        integer last = first + 8;
-        if (last >= n2) last = n2 - 1;
-        for (i = first; i <= last; i++)
-        {
-            string b = llList2String(names, i);
-            if (utf8Bytes(b) > 24) b = llList2String(codes, i);
-            buttons += [b];
-        }
-        buttons += [nmBtn, "Next >", "< Prev"];
-    }
-    txt = llGetObjectName() + "\n\n" + llList2String(T, SET_LANGPICK) +
+    buttons += [nmBtn];
+    string txt = llGetObjectName() + "\n\n" + llList2String(T, SET_LANGPICK) +
         "\n" + llList2String(T, SET_LANGFOOT);
-    if (pages > 1)
-        txt += "\nPage " + (string)(gLangPage + 1) + " of " + (string)pages;
     // the viewer truncates dialog text at 512 bytes: an
     // over-long translation falls back to the English prompt
     if (utf8Bytes(txt) > 500)
-    {
         txt = llGetObjectName() + "\n\n" + llList2String(UI_SET, SET_LANGPICK) +
             "\n" + llList2String(UI_SET, SET_LANGFOOT);
-        if (pages > 1)
-            txt += "\nPage " + (string)(gLangPage + 1) + " of " + (string)pages;
-    }
     if (gLangHandle) llListenRemove(gLangHandle);
     gLangHandle = llListen(LANG_CH, "", id, "");
     gLangAv = id;
@@ -628,18 +606,6 @@ handleLang(key id, string msg)
         msg == llList2String(T, SET_BTN_STOP + 3))
     {
         closeLang();
-        return;
-    }
-    if (msg == "Next >")
-    {
-        gLangPage++;
-        langMenu(id);
-        return;
-    }
-    if (msg == "< Prev")
-    {
-        gLangPage--;
-        langMenu(id);
         return;
     }
     integer ni = llListFindList(gPickNames, [msg]);
