@@ -57,8 +57,8 @@ The object shows floating text when something is wrong (needs setup, no server r
 The core translates foreign chat into the box's target language for the whole room. The reverse listener covers the opposite need: a resident who reads another language better than the room's chat. Two ways to enroll:
 
 - Touch the box and pick "My Language" from the visitor dialog. The button appears whenever the reverse listener is installed and active, so a plain touch is all the discovery anyone needs.
-- Or say /731858 es (a language code or name, within 20 meters) for quiet enrollment: nearby local chat is translated into that language and delivered privately to their chat window as [Speaker Name] translated text. Just /731858 opens a language dialog instead.
-- /731858 stop (or the dialog's Stop button) to leave.
+- Or say /731858 es (a language code or name, within 20 meters) for quiet enrollment: nearby local chat is translated into that language and delivered privately to their chat window as [Speaker Name] translated text. A bare /731858 explains how to enroll instead.
+- /731858 stop to leave.
 
 Details worth knowing:
 
@@ -68,7 +68,7 @@ Details worth knowing:
 - The owner's own chat is deliberately included: enrolled listeners asked for the room's chat, and the owner is part of the room. Speakers who opted out are never translated, in either direction.
 - Listeners who leave the region, drift beyond 25 meters or go quiet for 30 minutes are dropped automatically; they can re-enroll with the same command.
 - Reverse requests share the core's API key and budget. When the server rate-limits either script, both pause and enrolled listeners are told, resuming automatically when the limit clears.
-- The enrollment dialog prompt is localized the same way as the opt-out dialog: shown in the resident's language when the server supports it, English otherwise. Confirmations and pause/resume notices stay English.
+- The language picker (touch, then "My Language") is localized the same way as the opt-out dialog: shown in the resident's language when the server supports it, English otherwise. The reverse listener's confirmations and pause/resume notices stay English.
 
 ## How it filters chat
 
