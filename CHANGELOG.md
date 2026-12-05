@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-05
+
+### Fixed
+- Localized visitor text showed mojibake in-world (accents as Latin-1 garbage): the translation server's response bytes need the same UTF-8 recombination the core applies, which the UI's i18n cache never did. The UI now runs every cached string through repairMojibake before storing it, and the reverse listener repairs each delivered translation again.
+- The first visitor in a language saw the dialog in English and only later touches were localized, because the dialog was drawn before the one-time wording translation landed. The UI now holds that first dialog back (up to about 8 seconds, 10-second timer fallback) and shows it localized once the translation is cached; English still applies instantly when the viewer shares no language or the request fails.
+
 ## [0.15.1] - 2026-12-05
 
 ### Fixed
