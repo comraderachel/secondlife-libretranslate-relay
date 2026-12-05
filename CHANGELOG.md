@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.3] - 2026-12-05
+
+### Changed
+- Short lines (one or two words) are now gated by the zero-request heuristic layer before any API request is spent. Field logs showed the detector is confidently wrong exactly on short strings, and the 90% confidence bar from 0.10.2 was being cleared by junk: a name call ("nini razzy") posted as Polish "common", "okie" as Polish "eyes", "lul" relayed from Discord as Dutch "dick", and near-copies dodged the server-side filters (the elongated "Meeeeechii" came back one letter shorter, "hihi Rachels!" as German "hi Hi"). New gate: laughter tokens (haha, hihi, hehe, hoho) and any word with three or more identical letters in a row are skipped outright; other plain-ASCII short lines default to skip and only reach the server when they contain a universal reply word, a foreign-hint word, or the speaker's shared viewer language is non-English (llGetAgentLanguage; empty, unrecognized and "en"/"en-us" values carry no signal). The 90% confidence bar remains as the server-side backstop for short lines that still arrive with a hint or an accent. Common chat slang (okie, lul, lulz, lel, lawl) joined the English marker list.
+
 ## [0.10.2] - 2026-12-04
 
 ### Changed
