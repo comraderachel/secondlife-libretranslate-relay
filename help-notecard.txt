@@ -24,6 +24,11 @@ Opted-out chat is never translated and never sent to the
 translation server. Touch again and choose Translate Me to
 return. Opt-outs are kept on the device and survive restarts.
 
+If your viewer shares your language with objects, the dialog
+and its messages appear in your language: the device
+translates its own wording once per language with the same
+translation server. English otherwise.
+
 The menu's Update button checks the online repository for a
 newer version and reports the result to the owner.
 
@@ -148,6 +153,10 @@ delivered to you privately, like:
 - Your translations share the box's API budget. When the
   server rate-limits the box, reverse delivery pauses with it
   and resumes automatically.
+- The dialog and the enrollment messages appear in your
+  language when your viewer shares it and the server supports
+  it; English otherwise. Status notices use the language you
+  enrolled for.
 
 =====================================================
 
