@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.14.3 (beta). The same version is shown at the
+// Version: 0.14.4 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -30,12 +30,15 @@
 // listeners asked for the room's chat, and the owner is part
 // of the room. Speakers who opted out are never translated.
 //
-// Enrollment dialogs, confirmations and status notices are
-// localized: the English wording is machine-translated by
-// the server once per language and cached in protected
-// linkset data (region-side, off the script heap), so the
-// cost stays flat no matter how many languages the server
-// loads. English is the base and always the fallback.
+// The enrollment dialog prompt is localized: its English
+// wording is machine-translated by the server once per
+// language and cached in protected linkset data (region-side,
+// off the script heap), so the cost stays flat no matter how
+// many languages the server loads. English is the base and
+// always the fallback. Confirmations and status notices stay
+// English: this script runs close to the 64KB script memory
+// cap (a stack-heap collision was seen at 0.14.3), so only
+// the three dialog strings are kept as translatable text.
 //
 // The server URL, API key, target language and language list
 // are read from the password-protected linkset data the UI
@@ -46,7 +49,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.14.3";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.14.4";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // enrollment dialog responses
@@ -80,6 +83,7 @@ float   DROP_RANGE    = 25.0;   // sweep drops listeners beyond this (hysteresis
 integer IDLE_EXPIRE   = 1800;   // seconds unspoken and unserved before expiry
 integer MAX_INFLIGHT  = 2;      // concurrent batch requests
 integer BATCH_CHARS   = 256;    // raw chars per batch: escaped stays under the wire cap
+integer QUEUE_MAX     = 12;     // queued lines: each holds up to 254 chars, 2 bytes each on the heap
 integer LIMIT_HOLD    = 60;     // seconds to hold the own-429 latch
 integer SWEEP_TICKS   = 15;     // 1s timer ticks between sweeps
 
@@ -120,69 +124,27 @@ string HINT_IT = " che di sono molto bene non con per questo quello anche come s
 string HINT_PT = " nao uma com voce isso mas como muito bem sim o os um";
 string HINT_NL = " wat niet een maar dat heb je jij zo over voor met ik is zijn";
 string HINT_PL = " nie jest tak ale jak czy tego co dla";
-// Built in state_entry: LSL global initializers must be
-// constant expressions and cannot reference other globals
-// (a global-to-global concat here is a syntax error).
-string HINTS_ALL;
 
 // ---------- visitor text (localization source) ----------
-// English source text for everything an enrolled or
-// enrolling resident can be shown. The whole table is
-// machine-translated once per language (askI18n) and cached
-// in protected linkset data, off the script heap; the cache
-// value is this script's version, then one string per line,
-// so a wording change in a new version invalidates it.
-// trAll() hands out the cached strings or this list. Insert
-// points (language names, counts, the active-language list)
-// sit between fragments so the server only ever translates
-// plain sentences. Nothing here may be edited without a
-// version bump.
+// English source text for the enrollment dialog only: the
+// prompt, its footer and the Stop button. Confirmations and
+// status notices are plain English literals in the code (this
+// script runs close to the 64KB memory cap, so only these
+// three strings are kept as a translatable table). The table
+// is machine-translated once per language (askI18n) and
+// cached in protected linkset data, off the script heap; the
+// cache value is this script's version, then one string per
+// line, so a wording change in a new version invalidates it.
+// trAll() hands out the cached strings or this list. Nothing
+// here may be edited without a version bump.
 list REV_SET = [
     "Pick your language: nearby local chat will be translated to you privately.",   // 0 dialog
     "Say /731858 stop anytime to leave.",                                             // 1 dialog footer
-    "Stop",                                                                          // 2 dialog button
-    "You were not enrolled. Say /731858 <language> to receive local chat in your language.",  // 3
-    "Reverse translation off. Say /731858 <language> to come back anytime.",         // 4
-    " already posts translations in ",                                               // 5 A
-    " in open chat; you are covered without enrolling.",                             // 6 B
-    "You are already enrolled: local chat reaches you in ",                          // 7 A
-    ". Say /731858 stop to leave.",                                                   // 8 B (shared suffix)
-    "Reverse translation switched to ",                                              // 9 A
-    "Reverse translation on: local chat will reach you in ",                         // 10 A
-    " serves at most ",                                                               // 11 A
-    " reverse listeners at once; it is full right now. A personal translation app can help you meanwhile.",  // 12 B
-    " translates into at most ",                                                     // 13 A
-    " languages at once (server budget); ",                                           // 14 B
-    " are active. A personal translation app can help you meanwhile.",               // 15 C
-    ": paused by the owner; reverse translation pauses with it.",                     // 16 notice
-    ": translating again; reverse translation resumed.",                              // 17 notice
-    ": rate limit cleared, reverse translation resumed.",                             // 18 notice
-    ": server rate limit hit, reverse translation pauses with the box.",              // 19 notice
-    ": server rate limit hit, reverse translation pauses for about a minute.",        // 20 notice
-    ": reverse translation resumed."                                                 // 21 notice
+    "Stop"                                                                           // 2 dialog button
 ];
 integer SET_PICK     = 0;   // indices into REV_SET
 integer SET_FOOTER   = 1;
 integer SET_STOPBTN  = 2;
-integer SET_NOTENR   = 3;
-integer SET_OFF      = 4;
-integer SET_TGT_A    = 5;
-integer SET_TGT_B    = 6;
-integer SET_ALRDY_A  = 7;
-integer SET_STOPSUF  = 8;
-integer SET_SW_A     = 9;
-integer SET_ON_A     = 10;
-integer SET_FULL_A   = 11;
-integer SET_FULL_B   = 12;
-integer SET_MAX_A    = 13;
-integer SET_MAX_B    = 14;
-integer SET_MAX_C    = 15;
-integer SET_N_PAUSE  = 16;
-integer SET_N_RESUME = 17;
-integer SET_N_RLC    = 18;
-integer SET_N_RLHIT  = 19;
-integer SET_N_RLMIN  = 20;
-integer SET_N_BACK   = 21;
 
 // ---------- state ----------
 key     gOwner;
@@ -470,7 +432,7 @@ askI18n(string code)
     body += "}";
     gI18nLang = code;
     gI18nReq = llHTTPRequest(gServer,
-        [P_METHOD, "POST", P_MIME, "application/json", P_BODYMAX, 16384], body);
+        [P_METHOD, "POST", P_MIME, "application/json", P_BODYMAX, 4096], body);
     if (gI18nReq == NULL_KEY) gI18nLang = "";
 }
 
@@ -481,7 +443,7 @@ askI18n(string code)
 // "en" and unrecognized values are no signal, so English
 // applies. A missing or stale localization is requested here:
 // one batched request per language ever, then the cache
-// serves every later dialog and message.
+// serves every later dialog.
 string langFor(key id)
 {
     string vl = llGetAgentLanguage(id);
@@ -609,7 +571,11 @@ scanWords(list words, integer n)
             if (llSubStringIndex(" " + ENGLISH_MARKERS + " ", " " + w + " ") >= 0 &&
                 llSubStringIndex(" is was in of ", " " + w + " ") < 0)
                 gWHits++;
-            if (llSubStringIndex(" " + HINTS_ALL + " ", " " + w + " ") >= 0)
+            if (!gWHintAny &&
+                (anyHintOf(HINT_ES, words, n) || anyHintOf(HINT_FR, words, n) ||
+                 anyHintOf(HINT_DE, words, n) || anyHintOf(HINT_IT, words, n) ||
+                 anyHintOf(HINT_PT, words, n) || anyHintOf(HINT_NL, words, n) ||
+                 anyHintOf(HINT_PL, words, n)))
                 gWHintAny = TRUE;
         }
     }
@@ -660,17 +626,15 @@ integer selectFor(string lang, list words, integer n)
 
 // ---------- helpers: listeners ----------
 
-// Status notice to every enrolled listener, each in the
-// language they enrolled for (the one they asked to read),
-// English as the fallback. The box's name leads untranslated,
-// like a sender name.
-notifyIdx(integer idx)
+// Status notice to every enrolled listener, in English (the
+// dialog is the only localized surface; see REV_SET). The
+// box's name leads untranslated, like a sender name.
+notifyListeners(string msg)
 {
     integer i;
     integer n = llGetListLength(gLKey);
     for (i = 0; i < n; i++)
-        llRegionSayTo(llList2Key(gLKey, i), 0, llGetObjectName() +
-            llList2String(trAll(llList2String(gLLang, i)), idx));
+        llRegionSayTo(llList2Key(gLKey, i), 0, llGetObjectName() + msg);
 }
 
 integer listenerCount()
@@ -712,35 +676,32 @@ string langListText(list langs)
 // active languages so the resident knows why.
 refuseLangs(key id, list active)
 {
-    list T = trAll(langFor(id));
-    llRegionSayTo(id, 0, llGetObjectName() + llList2String(T, SET_MAX_A) +
-        (string)MAX_LANGS + llList2String(T, SET_MAX_B) +
-        langListText(active) + llList2String(T, SET_MAX_C));
+    llRegionSayTo(id, 0, llGetObjectName() + " translates into at most " +
+        (string)MAX_LANGS + " languages at once (server budget); " +
+        langListText(active) + " are active. A personal translation app can help you meanwhile.");
 }
 
 unenroll(key id)
 {
-    list T = trAll(langFor(id));
     integer i = llListFindList(gLKey, [id]);
     if (i < 0)
     {
-        llRegionSayTo(id, 0, llList2String(T, SET_NOTENR));
+        llRegionSayTo(id, 0, "You were not enrolled. Say /731858 <language> to receive local chat in your language.");
         return;
     }
     gLKey = llDeleteSubList(gLKey, i, i);
     gLLang = llDeleteSubList(gLLang, i, i);
     gLName = llDeleteSubList(gLName, i, i);
     gLLast = llDeleteSubList(gLLast, i, i);
-    llRegionSayTo(id, 0, llList2String(T, SET_OFF));
+    llRegionSayTo(id, 0, "Reverse translation off. Say /731858 <language> to come back anytime.");
 }
 
 enroll(key id, string code)
 {
-    list T = trAll(langFor(id));
     if (code == gTarget)
     {
-        llRegionSayTo(id, 0, llGetObjectName() + llList2String(T, SET_TGT_A) +
-            langName(code) + llList2String(T, SET_TGT_B));
+        llRegionSayTo(id, 0, llGetObjectName() + " already posts translations in " +
+            langName(code) + " in open chat; you are covered without enrolling.");
         return;
     }
     integer si = llListFindList(gLKey, [id]);
@@ -748,8 +709,8 @@ enroll(key id, string code)
     {
         if (llList2String(gLLang, si) == code)
         {
-            llRegionSayTo(id, 0, llList2String(T, SET_ALRDY_A) +
-                langName(code) + llList2String(T, SET_STOPSUF));
+            llRegionSayTo(id, 0, "You are already enrolled: local chat reaches you in " +
+                langName(code) + ". Say /731858 stop to leave.");
             return;
         }
         // a language switch only needs a slot when the new
@@ -763,14 +724,14 @@ enroll(key id, string code)
         }
         gLLang = llListReplaceList(gLLang, [code], si, si);
         gLLast = llListReplaceList(gLLast, [llGetUnixTime()], si, si);
-        llRegionSayTo(id, 0, llList2String(T, SET_SW_A) + langName(code) +
-            llList2String(T, SET_STOPSUF));
+        llRegionSayTo(id, 0, "Reverse translation switched to " + langName(code) +
+            ". Say /731858 stop to leave.");
         return;
     }
     if (listenerCount() >= MAX_LISTENERS)
     {
-        llRegionSayTo(id, 0, llGetObjectName() + llList2String(T, SET_FULL_A) +
-            (string)MAX_LISTENERS + llList2String(T, SET_FULL_B));
+        llRegionSayTo(id, 0, llGetObjectName() + " serves at most " +
+            (string)MAX_LISTENERS + " reverse listeners at once; it is full right now. A personal translation app can help you meanwhile.");
         return;
     }
     list all = otherLangs(NULL_KEY);
@@ -786,8 +747,8 @@ enroll(key id, string code)
     gLLang += [code];
     gLName += [nm];
     gLLast += [llGetUnixTime()];
-    llRegionSayTo(id, 0, llList2String(T, SET_ON_A) + langName(code) +
-        llList2String(T, SET_STOPSUF));
+    llRegionSayTo(id, 0, "Reverse translation on: local chat will reach you in " +
+        langName(code) + ". Say /731858 stop to leave.");
 }
 
 // ---------- helpers: enrollment dialog ----------
@@ -995,7 +956,7 @@ flushDue()
     key req = llHTTPRequest(gServer,
         [P_METHOD, "POST",
          P_MIME, "application/json",
-         P_BODYMAX, 16384], body);
+         P_BODYMAX, 4096], body);
     if (req == NULL_KEY)
     {
         if (DEBUG) llOwnerSay("[reverse debug] request throttled by region");
@@ -1062,7 +1023,7 @@ handleResponse(key id, integer status, string body)
             gOwnLimited = TRUE;
             gLimitAt = llGetUnixTime();
             if (DEBUG) llOwnerSay("[reverse debug] rate limited, latching");
-            notifyIdx(SET_N_RLMIN);
+            notifyListeners(": server rate limit hit, reverse translation pauses for about a minute.");
         }
         return;
     }
@@ -1127,8 +1088,6 @@ default
     state_entry()
     {
         gOwner = llGetOwner();
-        HINTS_ALL = HINT_ES + HINT_FR + HINT_DE + HINT_IT +
-            HINT_PT + HINT_NL + HINT_PL;
         if (groupOwned()) return;      // inert when deeded, like the others
         loadConfig();
         activate();
@@ -1169,7 +1128,9 @@ default
             integer was = gOn;
             gOn = (str == "1");
             if (gOn != was && listenerCount() > 0)
-                notifyIdx(llList2Integer([SET_N_PAUSE, SET_N_RESUME], gOn));
+                notifyListeners(llList2String([
+                    ": paused by the owner; reverse translation pauses with it.",
+                    ": translating again; reverse translation resumed."], gOn));
             return;
         }
         if (num == LM_DEBUG)
@@ -1184,7 +1145,10 @@ default
             integer was = gCoreLimited;
             gCoreLimited = (str == "1");
             if (gCoreLimited != was && listenerCount() > 0)
-                notifyIdx(llList2Integer([SET_N_RLC, SET_N_RLHIT], gCoreLimited));
+                notifyListeners(llList2String([
+                    ": rate limit cleared, reverse translation resumed.",
+                    ": server rate limit hit, reverse translation pauses with the box."],
+                    gCoreLimited));
             return;
         }
     }
@@ -1196,7 +1160,7 @@ default
         if (gOwnLimited && llGetUnixTime() - gLimitAt > LIMIT_HOLD)
         {
             gOwnLimited = FALSE;
-            notifyIdx(SET_N_BACK);
+            notifyListeners(": reverse translation resumed.");
         }
         flushDue();
         if (gTick >= SWEEP_TICKS)
@@ -1277,7 +1241,7 @@ default
         for (di = 0; di < dn; di++)
         {
             string l = llList2String(langs, di);
-            if (selectFor(l, words, n) && llGetListLength(gQLang) < 40)
+            if (selectFor(l, words, n) && llGetListLength(gQLang) < QUEUE_MAX)
             {
                 gQLang += [l];
                 gQName += [speaker];
