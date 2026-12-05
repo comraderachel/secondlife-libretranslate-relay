@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.10.5 (beta). The same version is shown at runtime
+// Version: 0.10.6 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,7 +32,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.10.5";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.6";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -466,11 +466,15 @@ flagStatus(integer status)
 // ---------- configuration ----------
 
 // TRUE when the object is deeded to a group: the owner key is
-// then the group's, so owner-only UI cannot work.
+// then the group's, so owner-only UI cannot work. llGetOwner()
+// is documented to return the group's key when deeded; the
+// OBJECT_OWNER entry of llGetObjectDetails does not reliably
+// match OBJECT_GROUP on deeded objects (field-verified 0.10.5:
+// a deeded box sailed past this guard), so the comparison goes
+// through llGetOwner() instead.
 integer groupOwned()
 {
-    list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
-    return llList2Key(own, 0) == llList2Key(own, 1);
+    return llGetOwner() == llList2Key(llGetObjectDetails(llGetKey(), [OBJECT_GROUP]), 0);
 }
 
 // Resident opt-out check: one protected linkset-data key per
