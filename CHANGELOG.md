@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-05
+
+### Added
+- Language discovery. At startup the core asks the server which languages it has loaded and stores the code and name list in protected linkset data (TRKEY.langs). The endpoint is GET /languages, keyless and rate-limit-exempt in LibreTranslate, so no API key travels anywhere and the fetch never touches the key's request budget. Every hardcoded CODES use now goes through the discovered list with the old list as fallback: the viewer-language allow gate, the unsure-detection tie-break retry, and target-language validation. The UI's target menu and the main-menu language name build from the same stored list, so newly loaded server languages appear without a script edit; a failed or unparseable response quietly keeps the fallback.
+
+### Changed
+- The target menu pages when the language list cannot fit one dialog: up to ten languages plus Back stay on a single page, longer lists show nine per page with Next/Prev navigation. The viewer caps dialogs at twelve buttons, so an unpaged menu would silently lose languages once the server list grows.
+- The main menu now reads "Debug: enabled" or "Debug: disabled" instead of 1/0.
+- Ownership transfer also wipes TRKEY.langs: the new owner's server may load different languages.
+
 ## [0.10.6] - 2026-12-05
 
 ### Fixed
