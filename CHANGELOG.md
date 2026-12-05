@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-05
+
+### Fixed
+- The 0.15.4 reverse script did not compile: the two new llList2List calls were missing the end argument (llList2List(gReqBatch, idx) and llList2List(batch, i); the signature needs start and end). Both now pass idx, idx and i, i. Core and UI changes are a version bump only.
+
 ## [0.15.4] - 2026-12-05
 
 ### Fixed
