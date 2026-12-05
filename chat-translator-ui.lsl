@@ -1,12 +1,12 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.13.0 (beta). The same version is shown at runtime
+// Version: 0.14.0 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
 // Open source, GPL-3.0 (see LICENSE in the repository).
 //
-// Owner interface of the two-script product: touch menus, the
+// Owner interface of the product: touch menus, the
 // first-time setup wizard, the resident opt-out dialogs, key,
 // server and limits management, and the repository update
 // check. The translation pipeline (channel-0 listen,
@@ -24,9 +24,14 @@
 //   round trips; transferring the object wipes them.
 // - Anyone except the owner can touch the box and opt out of
 //   being translated; opt-outs are stored off the script heap.
+// - The visitor dialog and its messages are localized: the
+//   English wording is machine-translated by the server once
+//   per language and cached in protected linkset data, so the
+//   cost stays flat no matter how many languages the server
+//   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.13.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.14.0";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -60,11 +65,34 @@ string STORE_TARGET = "TRKEY.target";
 string STORE_LANGS = "TRKEY.langs";  // language list the core fetches
 string STORE_REV   = "TRKEY.rev";    // reverse listener's "active" flag
 string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
+string STORE_I18N = "TRKEY.i18n.ui.";// localized visitor text, per language
 string STORE_PASS = "ol-tr-v1";
 
 list LANGS = ["English","Spanish","French","German","Portuguese","Italian","Japanese","Russian","Dutch","Polish"];
 list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
 integer TGT_PAGE = 9;         // languages per target-menu page once paging kicks in
+
+// English source text for everything a visitor can be shown:
+// the opt-out dialog, its buttons and its messages. The whole
+// table is machine-translated once per language (askI18n) and
+// cached in protected linkset data, off the script heap; the
+// cache value is this script's version, then one string per
+// line, so a wording change in a new version invalidates it.
+// trAll() hands out the cached strings or this list. Nothing
+// here may be edited without a version bump.
+list UI_SET = [
+    "This device translates nearby local chat that is not in the target language.",
+    "You are opted out: your chat is never translated or sent to the server.",
+    " Or receive the chat translated into your own language.",
+    "What would you like to do?",
+    "Stop Translating Me",
+    "Translate Me",
+    "My Language",
+    "Never Mind",
+    "Opted out. Your chat will not be translated or sent to the server.",
+    "The device's storage is full; ask the owner to make room.",
+    "Opted back in. Your chat can be translated again."
+];
 
 // ---------- state ----------
 key     gOwner;
@@ -87,6 +115,9 @@ string  gVerNew = "";           // newer version found in the repository
 list    gLangCodes = [];        // server languages (discovered or fallback)
 list    gLangNames = [];
 integer gTgtPage = 0;           // current target-menu page
+key     gI18nReq = NULL_KEY;    // in-flight visitor-text translation
+string  gI18nLang = "";         // its target language
+string  gOptLang = "";           // visitor language of the open opt-out dialog
 
 // ---------- helpers ----------
 
@@ -226,6 +257,94 @@ loadConfig()
     if (llListFindList(gLangCodes, [gTarget]) < 0) gTarget = "en";
 }
 
+// ---------- visitor-text localization ----------
+
+// UTF-8 size on the wire: the viewer truncates dialog text at
+// 512 bytes and buttons at 24, and llStringLength counts
+// characters, so the byte count is what has to be checked
+// before showing a translation. Surrogate halves count as two
+// bytes each (half of a four-byte character).
+integer utf8Bytes(string s)
+{
+    integer n = llStringLength(s);
+    integer b = 0;
+    integer i;
+    for (i = 0; i < n; i++)
+    {
+        integer c = llOrd(s, i);
+        if (c < 0x80) b += 1;
+        else if (c < 0x800) b += 2;
+        else if (c < 0xD800 || c > 0xDFFF) b += 3;
+        else b += 2;
+    }
+    return b;
+}
+
+// TRUE when a version-current, complete translation of UI_SET
+// is cached for this language.
+integer i18nCached(string code)
+{
+    string v = llLinksetDataReadProtected(STORE_I18N + code, STORE_PASS);
+    if (v == "") return FALSE;
+    list parts = llParseString2List(v, ["\n"], []);
+    return llGetListLength(parts) == llGetListLength(UI_SET) + 1 &&
+        llList2String(parts, 0) == VERSION;
+}
+
+// The visitor text table for a language: the cached strings
+// when they are current, the English table otherwise. An empty
+// code (language not shared or not supported) is English.
+list trAll(string code)
+{
+    if (code == "") return UI_SET;
+    string v = llLinksetDataReadProtected(STORE_I18N + code, STORE_PASS);
+    if (v == "") return UI_SET;
+    list parts = llParseString2List(v, ["\n"], []);
+    if (llGetListLength(parts) != llGetListLength(UI_SET) + 1 ||
+        llList2String(parts, 0) != VERSION) return UI_SET;
+    return llList2List(parts, 1, -1);
+}
+
+// Translates the whole UI_SET table into one language: one
+// request, source pinned to English, result cached in
+// protected linkset data under TRKEY.i18n.ui.<code>. The first
+// visitor per language still sees English while the request is
+// in flight; every later dialog is localized. Only a complete
+// response is cached (http_response), so a partial translation
+// can never misalign the strings.
+askI18n(string code)
+{
+    if (gServer == "" || gI18nReq != NULL_KEY) return;
+    string body = "{\"q\":" + llList2Json(JSON_ARRAY, UI_SET) +
+        ",\"source\":\"en\",\"target\":\"" + code + "\",\"format\":\"text\"";
+    if (gKey != "") body += ",\"api_key\":\"" + gKey + "\"";
+    body += "}";
+    gI18nLang = code;
+    gI18nReq = llHTTPRequest(gServer,
+        [HTTP_METHOD, "POST", HTTP_MIME_TYPE, "application/json",
+         HTTP_BODY_MAXLENGTH, 16384, HTTP_VERBOSE_THROTTLE, FALSE], body);
+    if (gI18nReq == NULL_KEY) gI18nLang = "";
+}
+
+// The toucher's language when the server can translate it:
+// a two-letter code, "" when unknown. llGetAgentLanguage is
+// empty for anyone not sharing their language with objects,
+// in the first seconds after login, and on older viewers;
+// "en" and unrecognized values are no signal, so English
+// applies. A missing or stale localization is requested here:
+// one batched request per language ever, then the cache
+// serves every later dialog.
+string langFor(key id)
+{
+    string vl = llGetAgentLanguage(id);
+    if (vl == "") return "";
+    vl = llGetSubString(vl, 0, 1);
+    if (vl == "en") return "";
+    if (llListFindList(gLangCodes, [vl]) < 0) return "";
+    if (!i18nCached(vl)) askI18n(vl);
+    return vl;
+}
+
 // ---------- prompts ----------
 
 // Shared setup for the owner text-box prompts: one listen on
@@ -302,51 +421,82 @@ integer reverseActive()
     return llLinksetDataReadProtected(STORE_REV, STORE_PASS) == "1";
 }
 
+// Dialog text for the visitor's current opt-out state, in the
+// visitor's language table.
+string optText(list T, integer opted)
+{
+    string stateTxt = llList2String(T, SET_STATE);
+    if (opted) stateTxt = llList2String(T, SET_OPTED);
+    if (reverseActive()) stateTxt += llList2String(T, SET_REVNOTE);
+    return "Opossum Labs Chat Translator\n\n" + stateTxt +
+        "\n\n" + llList2String(T, SET_QUESTION);
+}
+
 askOptOut(key id)
 {
-    string stateTxt = "This device translates nearby local chat that is not in the target language.";
-    if (optedOut(id))
-        stateTxt = "You are opted out: your chat is never translated or sent to the server.";
+    integer opted = optedOut(id);
+    string vl = langFor(id);
+    gOptLang = vl;
+    list T = trAll(vl);
     // the reverse listener (when installed and active) offers
     // touch enrollment alongside the opt-out, so nobody has to
     // know the /731858 command to find it
-    list buttons = ["Stop Translating Me", "Translate Me"];
-    if (reverseActive())
+    list canon = [SET_BTN_STOP, SET_BTN_STOP + 1];
+    if (reverseActive()) canon += [SET_BTN_STOP + 2];
+    canon += [SET_BTN_STOP + 3];
+    // the viewer caps buttons at 24 bytes: an over-long
+    // translation falls back to its English label
+    list buttons = [];
+    integer i;
+    for (i = 0; i < llGetListLength(canon); i++)
     {
-        buttons += ["My Language"];
-        stateTxt += " Or receive the chat translated into your own language.";
+        integer ci = llList2Integer(canon, i);
+        string b = llList2String(T, ci);
+        if (utf8Bytes(b) > 24) b = llList2String(UI_SET, ci);
+        buttons += [b];
     }
-    buttons += ["Never Mind"];
+    string text = optText(T, opted);
+    if (utf8Bytes(text) > 500) text = optText(UI_SET, opted);
     llListenRemove(gOptHandle);
     gOptHandle = llListen(OPT_CH, "", id, "");
-    llDialog(id,
-        "Opossum Labs Chat Translator\n\n" + stateTxt + "\n\nWhat would you like to do?",
-        buttons, OPT_CH);
+    llDialog(id, text, buttons, OPT_CH);
     llSetTimerEvent(120.0);
 }
 
 handleOptOut(key id, string msg)
 {
-    if (msg == "My Language")
+    // the response may carry a localized label or the English
+    // one (an over-long translation never left the ground), so
+    // it is matched against both; everything else is ignored
+    string vl = gOptLang;
+    list T = trAll(vl);
+    integer which = -1;
+    integer i;
+    for (i = 0; i < 4 && which < 0; i++)
+    {
+        if (msg == llList2String(UI_SET, SET_BTN_STOP + i) ||
+            msg == llList2String(T, SET_BTN_STOP + i)) which = i;
+    }
+    if (which == 2)
     {
         // hand the toucher to the reverse listener, which opens
         // its own language dialog on its own channel
         sendCore(LM_ENROLL, "", id);
         return;
     }
-    if (msg == "Stop Translating Me")
+    if (which == 0)
     {
         if (!optedOut(id))
             llLinksetDataWriteProtected(OPT_PREFIX + (string)id, "1", STORE_PASS);
         if (optedOut(id))
-            llInstantMessage(id, "Opted out. Your chat will not be translated or sent to the server.");
+            llInstantMessage(id, llList2String(T, SET_IM_OFF));
         else
-            llInstantMessage(id, "The device's storage is full; ask the owner to make room.");
+            llInstantMessage(id, llList2String(T, SET_IM_OFF + 1));
     }
-    else if (msg == "Translate Me")
+    else if (which == 1)
     {
         llLinksetDataDeleteProtected(OPT_PREFIX + (string)id, STORE_PASS);
-        llInstantMessage(id, "Opted back in. Your chat can be translated again.");
+        llInstantMessage(id, llList2String(T, SET_IM_OFF + 2));
     }
 }
 
@@ -542,6 +692,7 @@ default
         {
             llListenRemove(gOptHandle);
             gOptHandle = 0;
+            gOptLang = "";
         }
     }
 
@@ -709,6 +860,35 @@ default
 
     http_response(key id, integer status, list meta, string body)
     {
+        // visitor-text translation response: only a complete,
+        // well-formed array is cached, so a partial or garbled
+        // translation can never misalign the strings; English
+        // simply stays in force on any failure
+        if (id == gI18nReq)
+        {
+            string code = gI18nLang;
+            gI18nReq = NULL_KEY;
+            gI18nLang = "";
+            if (status != 200) return;
+            list parts = [VERSION];
+            integer i = 0;
+            integer go = TRUE;
+            while (go)
+            {
+                string txt = llJsonGetValue(body, ["translatedText", i]);
+                if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
+                    go = FALSE;
+                else
+                {
+                    parts += txt;
+                    i++;
+                }
+            }
+            if (llGetListLength(parts) == llGetListLength(UI_SET) + 1)
+                llLinksetDataWriteProtected(STORE_I18N + code,
+                    llDumpList2String(parts, "\n"), STORE_PASS);
+            return;
+        }
         if (id == gVerReq)
         {
             gVerReq = NULL_KEY;
