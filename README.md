@@ -68,7 +68,7 @@ Details worth knowing:
 - The owner's own chat is deliberately included: enrolled listeners asked for the room's chat, and the owner is part of the room. Speakers who opted out are never translated, in either direction.
 - Listeners who leave the region, drift beyond 25 meters or go quiet for 30 minutes are dropped automatically; they can re-enroll with the same command.
 - Reverse requests share the core's API key and budget. When the server rate-limits either script, both pause and enrolled listeners are told, resuming automatically when the limit clears.
-- The enrollment dialog, confirmations and pause/resume notices are localized the same way as the opt-out dialog: shown in the resident's language when the server supports it, English otherwise. Each listener's status notices use the language they enrolled for.
+- The enrollment dialog prompt is localized the same way as the opt-out dialog: shown in the resident's language when the server supports it, English otherwise. Confirmations and pause/resume notices stay English.
 
 ## How it filters chat
 
