@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-05
+
+### Fixed
+- The 0.15.5 reverse script compiled but crashed at runtime with "Lists may not contain lists": the batch metadata was stored as a list of lists (gReqBatch of per-request lists of [name, text, speaker] triples), which LSL forbids. The batch metadata is now two flat per-slot lists (gBatch0/gBatch1, one per in-flight request since MAX_INFLIGHT is 2), each holding name, text, speaker as three consecutive elements per queued line. Audited for any other nested-list construction: none left. Core and UI changes are a version bump only.
+
 ## [0.15.5] - 2026-12-05
 
 ### Fixed
