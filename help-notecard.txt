@@ -133,14 +133,14 @@ TOUCH the device and pick "My Language" from the dialog.
 
 Or SAY a command (within about 20m):
 /731858 es
-(or any language code or name; a bare /731858 explains how)
+(or any language code or name; just /731858 opens the picker)
 
 Nearby local chat is then translated into your language and
 delivered to you privately, like:
 
 [Their Name] Donde esta la estacion de tren?
 
-- Say /731858 stop (or the picker's Never Mind button) to leave.
+- Say /731858 stop (or the picker's Stop button) to leave.
 - The box's public target language is never offered: those
   translations already appear in open chat for everyone.
 - Lines already in your own language are not repeated to you,
