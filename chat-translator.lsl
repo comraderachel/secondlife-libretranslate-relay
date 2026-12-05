@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.10.4 (beta). The same version is shown at runtime
+// Version: 0.10.5 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,7 +32,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.10.4";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.5";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -288,12 +288,44 @@ integer needsTranslation(string msg, key id)
                 vowels = TRUE;
         }
     }
-    if (foreign) return 1;            // accents, CJK, Cyrillic: never English
     if (letters < 3) return 0;        // ":O", "xD", lone letters, pure emoji
     if (!vowels) return 0;            // emote noise: pffft, brrr, thx
 
     list words = llParseString2List(msg, SEPS, []);
     integer n = llGetListLength(words);
+    // Vocalizations and elongations are noise in every language
+    // and must skip BEFORE the foreign shortcut below. 0.10.4
+    // field log: "¿Hoooola!" sailed past this gate (the scan
+    // used to live after the shortcut) and burned a request the
+    // server then dropped with no language signal.
+    if (n < 3)
+    {
+        integer vw;                      // vocalization or elongation scan
+        for (vw = 0; vw < n; vw++)
+        {
+            string w = llList2String(words, vw);
+            if (llStringLength(w) > 0 &&
+                llSubStringIndex(" " + VOCALS + " ", " " + w + " ") >= 0)
+                return 0;
+            // three or more identical letters in a row is
+            // an elongation; no real word in a supported
+            // language contains one
+            integer wl = llStringLength(w);
+            integer run = 1;
+            integer ci;
+            for (ci = 1; ci < wl; ci++)
+            {
+                if (llGetSubString(w, ci, ci) ==
+                    llGetSubString(w, ci - 1, ci - 1))
+                {
+                    run++;
+                    if (run >= 3) return 0;
+                }
+                else run = 1;
+            }
+        }
+    }
+    if (foreign) return 1;            // accents, CJK, Cyrillic: never English
     // Plain ASCII with an English target: skip obvious English.
     // Two unambiguous marker hits are required, and the words
     // English shares with Dutch/German ("is was in of") do not
@@ -313,74 +345,41 @@ integer needsTranslation(string msg, key id)
             llSubStringIndex(" " + ENGLISH_MARKERS + " ",
                 " " + llList2String(words, 0) + " ") >= 0)
             return 0;
-        // Short lines (one or two words) face a hard gate before
-        // any request is spent. Field data: the detector is
-        // confidently wrong exactly here ("nini razzy" as Polish
-        // "common", "okie" as Polish "eyes", "lul" as Dutch
-        // "dick"), and near-copies of elongations ("Meeeeechii"
-        // back as "Meeeechii") dodge the server-side no-op and
-        // echo filters. Vocalizations are noise in every
-        // language, so they skip regardless of hints or the
-        // speaker's viewer language. Plain-ASCII lines with no
-        // foreign hint default to skip too: short strings carry
-        // almost no translation value, and a known reply word,
-        // a foreign hint or a non-English shared viewer language
-        // are the only things that let one through.
-        if (n < 3)
+        // Short plain-ASCII lines (one or two words) default to
+        // skip: field data shows the detector is confidently
+        // wrong exactly here ("nini razzy" as Polish "common",
+        // "okie" as Polish "eyes", "lul" as Dutch "dick").
+        // Vocalizations and elongations were already skipped
+        // above, before the foreign shortcut, in every target
+        // language. A known reply word, a foreign hint or a
+        // non-English shared viewer language are the only
+        // things that let a hintless short line through.
+        if (n < 3 && !foreign)
         {
-            integer vw;                      // vocalization or elongation scan
-            for (vw = 0; vw < n; vw++)
+            integer allow = FALSE;
+            integer aw;
+            for (aw = 0; aw < n && !allow; aw++)
             {
-                string w = llList2String(words, vw);
+                string w = llList2String(words, aw);
                 if (llStringLength(w) > 0 &&
-                    llSubStringIndex(" " + VOCALS + " ", " " + w + " ") >= 0)
-                    return 0;
-                // three or more identical letters in a row is
-                // an elongation; no real word in a supported
-                // language contains one
-                integer wl = llStringLength(w);
-                integer run = 1;
-                integer ci;
-                for (ci = 1; ci < wl; ci++)
-                {
-                    if (llGetSubString(w, ci, ci) ==
-                        llGetSubString(w, ci - 1, ci - 1))
-                    {
-                        run++;
-                        if (run >= 3) return 0;
-                    }
-                    else run = 1;
-                }
+                    (llSubStringIndex(" " + REPLY_WORDS + " ",
+                        " " + w + " ") >= 0 ||
+                     llSubStringIndex(" " + FOREIGN_HINTS + " ",
+                        " " + w + " ") >= 0))
+                    allow = TRUE;
             }
-            // survived the noise checks: plain-ASCII short lines
-            // now need a positive signal to reach the server
-            if (!foreign)
+            if (!allow)
             {
-                integer allow = FALSE;
-                integer aw;
-                for (aw = 0; aw < n && !allow; aw++)
-                {
-                    string w = llList2String(words, aw);
-                    if (llStringLength(w) > 0 &&
-                        (llSubStringIndex(" " + REPLY_WORDS + " ",
-                            " " + w + " ") >= 0 ||
-                         llSubStringIndex(" " + FOREIGN_HINTS + " ",
-                            " " + w + " ") >= 0))
-                        allow = TRUE;
-                }
-                if (!allow)
-                {
-                    // the speaker's shared viewer language is the
-                    // backup signal: empty or unrecognized returns
-                    // mean no information, and "en"/"en-us" count
-                    // as English, never as an allow
-                    string vl = llGetAgentLanguage(id);
-                    if (vl != "" && llGetSubString(vl, 0, 1) != "en" &&
-                        llListFindList(CODES, [vl]) >= 0)
-                        allow = TRUE;
-                }
-                if (!allow) return 0;
+                // the speaker's shared viewer language is the
+                // backup signal: empty or unrecognized returns
+                // mean no information, and "en"/"en-us" count
+                // as English, never as an allow
+                string vl = llGetAgentLanguage(id);
+                if (vl != "" && llGetSubString(vl, 0, 1) != "en" &&
+                    llListFindList(CODES, [vl]) >= 0)
+                    allow = TRUE;
             }
+            if (!allow) return 0;
         }
         // foreign hints: a word that is common in another
         // supported language and never English means the line
