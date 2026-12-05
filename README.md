@@ -54,10 +54,11 @@ The object shows floating text when something is wrong (needs setup, no server r
 
 ## Reverse listener (optional third script)
 
-The core translates foreign chat into the box's target language for the whole room. The reverse listener covers the opposite need: a resident who reads another language better than the room's chat. Anyone within 20 meters says:
+The core translates foreign chat into the box's target language for the whole room. The reverse listener covers the opposite need: a resident who reads another language better than the room's chat. Two ways to enroll:
 
-- /731858 es (a language code or name) to enroll: nearby local chat is translated into that language and delivered privately to their chat window as [Speaker Name] translated text. Just /731858 opens a language dialog instead.
-- /731858 stop to leave.
+- Touch the box and pick "My Language" from the visitor dialog. The button appears whenever the reverse listener is installed and active, so a plain touch is all the discovery anyone needs.
+- Or say /731858 es (a language code or name, within 20 meters) for quiet enrollment: nearby local chat is translated into that language and delivered privately to their chat window as [Speaker Name] translated text. Just /731858 opens a language dialog instead.
+- /731858 stop (or the dialog's Stop button) to leave.
 
 Details worth knowing:
 
