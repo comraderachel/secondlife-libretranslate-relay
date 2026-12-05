@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.1 (beta). The same version is shown at the
+// Version: 0.15.2 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.1";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.2";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 
@@ -186,6 +186,64 @@ string jsonEsc(string s)
     return out;
 }
 
+// Rebuilds the server's Latin-1 re-encoding of UTF-8, same as
+// the core: translated deliveries arrive mangled otherwise.
+string repairMojibake(string s)
+{
+    integer len = llStringLength(s);
+    integer i;
+    integer hi = -1;
+    for (i = 0; i < len && hi < 0; i++)
+    {
+        if (llOrd(s, i) >= 0x80) hi = i;
+    }
+    if (hi < 0) return s;
+    string out = "";
+    i = 0;
+    while (i < len)
+    {
+        integer c = llOrd(s, i);
+        integer nb = 0;
+        integer cp = 0;
+        if (c >= 0xC2 && c <= 0xDF) { nb = 1; cp = c - 0xC0; }
+        else if (c >= 0xE0 && c <= 0xEF) { nb = 2; cp = c - 0xE0; }
+        else if (c >= 0xF0 && c <= 0xF4) { nb = 3; cp = c - 0xF0; }
+        integer used = 0;
+        if (nb > 0)
+        {
+            integer ok = TRUE;
+            integer j;
+            for (j = 1; j <= nb; j++)
+            {
+                if (i + j >= len) ok = FALSE;
+                else
+                {
+                    integer d = llOrd(s, i + j);
+                    if (d < 0x80 || d > 0xBF) ok = FALSE;
+                    cp = (cp << 6) | (d & 0x3F);
+                }
+            }
+            if (ok)
+            {
+                if (cp <= 0xFFFF) out += llChar(cp);
+                else
+                {
+                    cp -= 0x10000;
+                    out += llChar(0xD800 + (cp >> 10)) +
+                        llChar(0xDC00 + (cp & 0x3FF));
+                }
+                used = nb + 1;
+            }
+        }
+        if (used == 0)
+        {
+            out += llGetSubString(s, i, i);
+            used = 1;
+        }
+        i += used;
+    }
+    return out;
+}
 
 // ---------- helpers: product ----------
 
@@ -611,6 +669,7 @@ deliverElement(string lang, string nm, string orig, string spk, string txt)
     if (llStringTrim(llToLower(txt), STRING_TRIM) ==
         llStringTrim(llToLower(orig), STRING_TRIM))
         return;
+    txt = repairMojibake(txt);
     integer now = llGetUnixTime();
     integer li;
     integer ln = llGetListLength(gLKey);
