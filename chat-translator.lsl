@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.14.4 (beta). The same version is shown at runtime
+// Version: 0.15.0 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -36,7 +36,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.14.4";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.0";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
