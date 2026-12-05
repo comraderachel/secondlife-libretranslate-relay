@@ -6,7 +6,7 @@ An open-source LSL chat translator for Second Life. Rezzed in-world, it listens 
 
 It works with any LibreTranslate server: the official libretranslate.com service (paid API key), your own self-hosted server (free, keyless supported), or any managed LibreTranslate instance.
 
-The product is two scripts in one prim: chat-translator.lsl is the translation core, chat-translator-ui.lsl is the owner interface. The split keeps the core's memory headroom safe in busy venues.
+The product is three scripts in one prim: chat-translator.lsl is the translation core, chat-translator-ui.lsl is the owner interface, and chat-translator-reverse.lsl is the optional reverse listener for residents who want the room's chat in their own language. The split keeps each script's memory headroom safe in busy venues.
 
 ## Repository contents
 
@@ -14,6 +14,7 @@ The product is two scripts in one prim: chat-translator.lsl is the translation c
 |---|---|---|
 | chat-translator.lsl | Translation core script (listen, heuristics, server requests) | GPL-3.0 |
 | chat-translator-ui.lsl | Owner interface script (menus, setup wizard, opt-out dialogs) | GPL-3.0 |
+| chat-translator-reverse.lsl | Reverse listener script (enrolled residents get chat in their language) | GPL-3.0 |
 | help-notecard.txt | Text for the in-world help notecard | CC BY 4.0 |
 | LICENSE | GPL-3.0 full text (the code) | |
 | NOTECARD-LICENSE.txt | CC BY 4.0 full text (the notecard) | |
@@ -25,14 +26,15 @@ Build the box once:
 1. Rez a prim and name it whatever you want the product to be called. The scripts read the object's own name for their menu title and messages, so no renaming of code is needed.
 2. Create a new script in the prim, replace its contents with chat-translator.lsl (the translation core), and save.
 3. Create a second script in the same prim, replace its contents with chat-translator-ui.lsl (the owner interface), and save.
-4. Create a notecard named exactly Translator Help, paste the help-notecard.txt text into it, and put it in the prim.
+4. Optional but recommended: create a third script in the same prim, replace its contents with chat-translator-reverse.lsl (the reverse listener), and save.
+5. Create a notecard named exactly Translator Help, paste the help-notecard.txt text into it, and put it in the prim.
 
 Then first run:
 
-5. When the UI script saves (or on the next rez), the box shows "Needs setup" in floating text and asks for your server URL in a text box. Pick a server from the options below; the /translate endpoint is appended automatically if you leave it off.
-6. Next it asks for your API key. Submit the box blank (or type none) if your server needs no key.
-7. The box immediately tests the server with that configuration and reports the result to you only: "API key works. Ready." or the matching failure. The floating status text clears once a request succeeds.
-8. Touch the box any time for the menu. Stored configuration survives rezzes and script resets; selling or gifting the object wipes the key, server and opt-outs for the next owner.
+6. When the UI script saves (or on the next rez), the box shows "Needs setup" in floating text and asks for your server URL in a text box. Pick a server from the options below; the /translate endpoint is appended automatically if you leave it off.
+7. Next it asks for your API key. Submit the box blank (or type none) if your server needs no key.
+8. The box immediately tests the server with that configuration and reports the result to you only: "API key works. Ready." or the matching failure. The floating status text clears once a request succeeds.
+9. Touch the box any time for the menu. Stored configuration survives rezzes and script resets; selling or gifting the object wipes the key, server and opt-outs for the next owner.
 
 ## Server options
 
@@ -44,11 +46,27 @@ The /translate endpoint is appended automatically if you leave it off.
 
 ## Menu (touch the object)
 
-On/Off, Target (10 output languages), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Update (check the repository for a newer version), Clear Key, Help.
+On/Off, Target (the languages the server actually supports, paged when the list cannot fit one dialog), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Update (check the repository for a newer version), Clear Key, Help.
 
 Anyone other than the owner who touches the box gets the opt-out dialog instead of the menu: Stop Translating Me means their chat is never translated and never sent to the server, and Translate Me undoes it. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer.
 
 The object shows floating text when something is wrong (needs setup, no server response, server error, API key rejected, rate limited, deeded to group). A healthy box shows no text at all: the status line clears itself on the next successful request.
+
+## Reverse listener (optional third script)
+
+The core translates foreign chat into the box's target language for the whole room. The reverse listener covers the opposite need: a resident who reads another language better than the room's chat. Anyone within 20 meters says:
+
+- /731858 es (a language code or name) to enroll: nearby local chat is translated into that language and delivered privately to their chat window as [Speaker Name] translated text. Just /731858 opens a language dialog instead.
+- /731858 stop to leave.
+
+Details worth knowing:
+
+- At most two languages and eight listeners are served at once (API budget); a third language request gets an honest refusal naming the active languages.
+- The box's public target language is never offered: the core already posts those translations in open chat.
+- A listener's own language skips client-side, English and junk lines are filtered with the same gates as the core, and same-language or untranslatable results are dropped, so listeners only receive lines they could not already read.
+- The owner's own chat is deliberately included: enrolled listeners asked for the room's chat, and the owner is part of the room. Speakers who opted out are never translated, in either direction.
+- Listeners who leave the region, drift beyond 25 meters or go quiet for 30 minutes are dropped automatically; they can re-enroll with the same command.
+- Reverse requests share the core's API key and budget. When the server rate-limits either script, both pause and enrolled listeners are told, resuming automatically when the limit clears.
 
 ## How it filters chat
 
@@ -75,8 +93,8 @@ Planned for the 1.x line, in priority order:
 
 1. Multi-box mesh coverage: heartbeat discovery and master election so several boxes cover a large area without duplicate translations, the coordination model of the historical HR Universal Translator rebuilt on modern LSL.
 2. Group ownership mode: configuration and admin permission lists for group-deeded venue equipment.
-3. Per-recipient language targeting: deliver each nearby resident their own language.
-4. Dynamic target-language discovery: query the server's /languages endpoint at setup and build the Target menu from what the server actually supports, with paging; the input side already auto-detects every language the server models.
+
+Dynamic target-language discovery (0.11.0) and per-recipient language targeting via the reverse listener (0.12.0) shipped.
 
 ## Branding
 
@@ -84,16 +102,16 @@ Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Op
 
 ## Security note
 
-The storage password (STORE_PASS, default "ol-tr-v1") is only a placeholder. The product is always two scripts and both must carry the same value to read the shared linkset data. Before deploying alongside any script you do not trust, change the default to your own custom value in both scripts: the default is public in this repository, so any script written against this project knows it. With no other scripts in the linkset, no other script can read the linkset data at all. For completeness: any script with modify rights on the object could read a mod-perm script's source, so treat the API key as visible to anything you give modify rights to, and revoke a key you suspect has leaked.
+The storage password (STORE_PASS, default "ol-tr-v1") is only a placeholder. Every script of the product must carry the same value to read the shared linkset data. Before deploying alongside any script you do not trust, change the default to your own custom value in all of them: the default is public in this repository, so any script written against this project knows it. With no other scripts in the linkset, no other script can read the linkset data at all. For completeness: any script with modify rights on the object could read a mod-perm script's source, so treat the API key as visible to anything you give modify rights to, and revoke a key you suspect has leaked.
 
 ## Versioning
 
 Versions below 1.0.0 are beta: the feature set is complete but individual behaviors may still change as field testing continues. 1.0.0 will mark the first stable release.
-Both scripts carry the same VERSION constant, shown in the touch menu and in the startup message. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to both script files, so replacing the scripts inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions). Since 0.10.0 the product is two scripts per object and both must be present in the prim.
+All scripts carry the same VERSION constant, shown in the touch menu and in the startup messages. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to the script files, so replacing the scripts inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions). Since 0.10.0 the product needs the core and UI scripts in the prim; since 0.12.0 the optional reverse listener script can be added the same way, and it picks up the stored configuration by itself.
 
 ## License
 
-- Code (chat-translator.lsl and chat-translator-ui.lsl): GPL-3.0, see LICENSE.
+- Code (chat-translator.lsl, chat-translator-ui.lsl and chat-translator-reverse.lsl): GPL-3.0, see LICENSE.
 - Help notecard text (help-notecard.txt): CC BY 4.0, see NOTECARD-LICENSE.txt.
 
 Questions or feedback: contact rachel.possum in world.
