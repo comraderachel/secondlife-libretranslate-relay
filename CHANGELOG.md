@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.5] - 2026-12-05
+
+### Fixed
+- The 0.10.3 vocalization and elongation scan ran after the foreign-character shortcut in needsTranslation, so accented forms never reached it: the 0.10.4 field test sent "¿Hoooola!" to the server, which dropped it with no language signal, instead of skipping it client-side. The scan now runs before the foreign shortcut and applies to every target language; the plain-ASCII short-line default-deny stays in the English-target block, unchanged.
+
 ## [0.10.4] - 2026-12-05
 
 ### Fixed
