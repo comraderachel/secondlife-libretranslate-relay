@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.6 (beta). The same version is shown at the
+// Version: 0.15.7 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.6";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.7";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -978,7 +978,9 @@ default
         list words = llParseString2List(low, SEPS, []);
         integer n = llGetListLength(words);
         if (n < 1) return;
-        if (vocalOrElong(words, n)) return;
+        // elongations and vocalizations only gate short lines, as in
+        // the core: a long sentence containing "hmmmm" still translates
+        if (n < 3 && vocalOrElong(words, n)) return;
         if (onlyInterjections(words, n)) return;
         scanWords(words, n);
         // speaker activity bookkeeping
