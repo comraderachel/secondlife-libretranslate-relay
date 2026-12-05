@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-05
+
+### Fixed
+- The reverse script crashed in-world with a stack-heap collision at 0.14.3: at about 46.8KB of source it starts near the top of the 64KB script memory budget, and the queued chat lines (up to 40 entries of 254 chars, about 2 bytes per char on the Mono heap) or a large HTTP response body (allowed up to 16KB, 32KB as a string) pushed it over. The reverse script now keeps only the three enrollment-dialog strings as translatable text; confirmations, refusals and pause/resume notices are English literals again, the hint-word scan checks the per-language hint strings one at a time instead of a concatenated copy, the queue is capped at 12 lines (QUEUE_MAX) and both HTTP responses are capped at 4KB (P_BODYMAX). The UI keeps its full localized dialog and messages (it has ample headroom), and the core's change is a version bump only. Docs updated to match: the reverse dialog is localized, its confirmations and notices are English.
+
 ## [0.14.3] - 2026-12-05
 
 ### Fixed
