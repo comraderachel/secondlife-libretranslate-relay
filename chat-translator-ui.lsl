@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.14.1 (beta). The same version is shown at runtime
+// Version: 0.14.2 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -31,7 +31,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.14.1";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.14.2";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -102,6 +102,16 @@ list UI_SET = [
     "The device's storage is full; ask the owner to make room.",
     "Opted back in. Your chat can be translated again."
 ];
+// Indices into UI_SET: one name per string, so a table
+// reference can never be off by one by accident. The buttons
+// run 4..7 and must stay contiguous (askOptOut builds the
+// button order from SET_BTN_STOP onward).
+integer SET_STATE    = 0;
+integer SET_OPTED    = 1;
+integer SET_REVNOTE  = 2;
+integer SET_QUESTION = 3;
+integer SET_BTN_STOP = 4;
+integer SET_IM_OFF   = 8;
 
 // ---------- state ----------
 key     gOwner;
