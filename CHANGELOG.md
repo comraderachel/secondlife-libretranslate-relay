@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-05
+
+### Fixed
+- 0.15.2's field readings: reverse 10,172 bytes free, core 16,990, but the UI only 2,758, and a visitor click collided it (stack-heap collision while building the dialog). The scripts were rebalanced: the language picker moved back into the reverse listener (English prompt, one unpaged dialog of up to nine languages plus Stop, minus the public target; LM_ENROLL with empty str opens it, a code enrolls directly), which shed about 4.6KB from the UI (picker code, its channel and state, two UI_SET strings) and the owner's target menu no longer pages either (first ten languages plus Back). UI is now 35.2KB source, predicted around 7KB free; reverse 34.5KB, predicted around 8KB free with its 4KB worst burst. The UI keeps the localized opt-out dialog, the mojibake repair and the first-per-language hold. Core change is a version bump only. README and help notecard updated (bare /731858 opens the picker again).
+
 ## [0.15.2] - 2026-12-05
 
 ### Fixed
