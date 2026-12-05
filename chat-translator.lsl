@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.10.6 (beta). The same version is shown at runtime
+// Version: 0.11.0 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,7 +32,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.10.6";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.11.0";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -80,6 +80,7 @@ string STORE_DONE = "TRKEY.setup_done";
 string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
 string STORE_TARGET = "TRKEY.target";
+string STORE_LANGS = "TRKEY.langs";  // server language list this core fetches
 string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
 string STORE_PASS = "ol-tr-v1";
 
@@ -103,6 +104,8 @@ list    gFlags = [];         // packed per-request flags (F_RETRY/F_TEST)
 list    gSrc = [];            // speaker's shared viewer language per request
 integer F_RETRY = 2;         // already rerolled once
 integer F_TEST  = 4;         // test mode
+list    gLangs = [];          // codes the server actually supports
+key     gLangReq = NULL_KEY;  // in-flight /languages discovery request
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
@@ -135,6 +138,53 @@ string FOREIGN_HINTS = " que el la un una es por para pero muy como esto je tu i
 list SEPS = [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"];
 
 list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
+
+// ---------- server languages ----------
+
+// Every CODES call site goes through here: the server's own
+// /languages list when it is known, the hardcoded fallback
+// otherwise. Build it with buildLangs() (loadConfig and the
+// discovery response do); do not parse the stored string per
+// chat line.
+list serverLangs()
+{
+    if (llGetListLength(gLangs) == 0) return CODES;
+    return gLangs;
+}
+
+// Re-reads TRKEY.langs ("code|Name,code|Name,...") into gLangs.
+// Written by this core from the server's /languages response;
+// empty or unparseable keeps the hardcoded CODES fallback.
+buildLangs()
+{
+    gLangs = [];
+    string s = llLinksetDataReadProtected(STORE_LANGS, STORE_PASS);
+    if (s == "") return;
+    list pairs = llParseString2List(s, [","], []);
+    integer n = llGetListLength(pairs);
+    list out = [];
+    integer i;
+    for (i = 0; i < n; i++)
+    {
+        string c = llList2String(llParseString2List(llList2String(pairs, i), ["|"], []), 0);
+        if (c != "") out += [c];
+    }
+    if (llGetListLength(out) > 0) gLangs = out;
+}
+
+// Asks the server which languages it has loaded. GET, no API
+// key: LibreTranslate's /languages endpoint is keyless and
+// rate-limit-exempt, so nothing secret travels and the request
+// never counts against the key's budget. The result is parsed
+// in handleResponse and stored under TRKEY.langs; on any
+// failure the hardcoded fallback quietly stays in force.
+fetchLanguages()
+{
+    if (gServer == "" || gLangReq != NULL_KEY) return;
+    integer cut = llStringLength(gServer) - 10;   // strip "/translate"
+    gLangReq = llHTTPRequest(llGetSubString(gServer, 0, cut - 1) + "/languages",
+        [P_METHOD, "GET", P_MIME, "application/json", P_BODYMAX, 16384], "");
+}
 
 // ---------- helpers ----------
 
@@ -376,7 +426,7 @@ integer needsTranslation(string msg, key id)
                 // as English, never as an allow
                 string vl = llGetAgentLanguage(id);
                 if (vl != "" && llGetSubString(vl, 0, 1) != "en" &&
-                    llListFindList(CODES, [vl]) >= 0)
+                    llListFindList(serverLangs(), [vl]) >= 0)
                     allow = TRUE;
             }
             if (!allow) return 0;
@@ -500,7 +550,8 @@ loadConfig()
     gQueue = (integer)llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
     if (gQueue < 1) gQueue = 3;
     gTarget = llLinksetDataReadProtected(STORE_TARGET, STORE_PASS);
-    if (llListFindList(CODES, [gTarget]) < 0) gTarget = "en";
+    buildLangs();
+    if (llListFindList(serverLangs(), [gTarget]) < 0) gTarget = "en";
 }
 
 // ---------- server ----------
@@ -549,7 +600,7 @@ sendTranslation(string name, string msg, integer retry, string slang, integer ts
     // the tie-break decided the speaker's language is what the
     // detector missed; first sends always auto-detect
     string source = "auto";
-    if (retry && llListFindList(CODES, [slang]) >= 0) source = slang;
+    if (retry && llListFindList(serverLangs(), [slang]) >= 0) source = slang;
     string body = "{\"q\":\"" + jsonEsc(msg) +
         "\",\"source\":\"" + source + "\",\"target\":\"" + gTarget +
         "\",\"format\":\"text\"";
@@ -607,6 +658,37 @@ handleResponse(key id, integer status, string body)
             else llOwnerSay("The server rejected that key. Touch > Set Key.");
         }
         else llOwnerSay("Server test failed, HTTP " + (string)status + ". Check the address.");
+        return;
+    }
+
+    // language discovery response: [{"code":"en","name":...},...]
+    if (id == gLangReq)
+    {
+        gLangReq = NULL_KEY;
+        if (status != 200) return;      // keep the hardcoded fallback
+        string pairs = "";
+        integer done = FALSE;
+        integer i;
+        for (i = 0; !done; i++)
+        {
+            string code = llJsonGetValue(body, [i, "code"]);
+            if (code == JSON_INVALID || code == JSON_NULL || code == "")
+                done = TRUE;
+            else
+            {
+                string nm = llJsonGetValue(body, [i, "name"]);
+                if (nm == JSON_INVALID || nm == JSON_NULL || nm == "") nm = code;
+                if (pairs != "") pairs += ",";
+                pairs += code + "|" + nm;
+            }
+        }
+        if (pairs != "")
+        {
+            llLinksetDataWriteProtected(STORE_LANGS, pairs, STORE_PASS);
+            buildLangs();
+            if (DEBUG) llOwnerSay("[debug] server languages: " +
+                llDumpList2String(serverLangs(), ","));
+        }
         return;
     }
 
@@ -670,7 +752,7 @@ handleResponse(key id, integer status, string body)
         if (cf >= 0.0 && cf < MIN_CONF && !retry)
         {
             if (slang != "" && slang != det &&
-                llListFindList(CODES, [slang]) >= 0)
+                llListFindList(serverLangs(), [slang]) >= 0)
             {
                 if (DEBUG || tst) llOwnerSay("[debug] unsure (" + det +
                     " " + conf + "), retry src " + slang + ": " + orig);
@@ -781,6 +863,7 @@ default
             return;
         }
         clearStatus();      // llSetText survives script resets
+        fetchLanguages();   // refresh TRKEY.langs once per startup
         llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
     }
 
@@ -807,6 +890,7 @@ default
             llLinksetDataDeleteProtected(STORE_PACE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_TARGET, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_LANGS, STORE_PASS);
             integer found = TRUE;
             while (found)
             {
