@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-05
+
+### Fixed
+- UI-to-core link messages were sent to LINK_ALL_OTHERS, which delivers only to prims other than the one holding the UI script. With both scripts in the same prim (the documented layout, and the field box after the 0.10.3 update), the core never received them: Debug narration, Test mode, Pause/Resume and config reload silently stopped working while translation itself kept running. sendCore now uses LINK_SET, which reaches every prim including the sender's own; the UI has no link_message handler, so its own copy of each message is dropped harmlessly, and the channel works in single-prim and multi-prim linksets alike.
+
 ## [0.10.3] - 2026-12-05
 
 ### Changed
