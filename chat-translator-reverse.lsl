@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.3 (beta). The same version is shown at the
+// Version: 0.15.4 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.3";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.4";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -79,7 +79,7 @@ float   ENROLL_RANGE  = 20.0;   // meters to accept an enrollment
 float   DROP_RANGE    = 25.0;   // sweep drops listeners beyond this (hysteresis)
 integer IDLE_EXPIRE   = 1800;   // seconds unspoken and unserved before expiry
 integer MAX_INFLIGHT  = 2;      // concurrent batch requests
-integer BATCH_CHARS   = 64;    // raw chars per batch: escaped stays under the wire cap
+integer BATCH_CHARS   = 192;    // raw chars per batch: escaped stays under the wire cap
 integer QUEUE_MAX     = 4;      // queued lines: each holds up to 254 chars, 2 bytes each on the heap
 integer LIMIT_HOLD    = 60;     // seconds to hold the own-429 latch
 integer SWEEP_TICKS   = 15;     // 1s timer ticks between sweeps
@@ -133,7 +133,7 @@ list gQSpk = [];              // speaker key per queued line
 
 list gReq = [];               // in-flight request ids
 list gReqLang = [];
-list gReqMeta = [];           // per request: [["name","text","speaker"],...] JSON
+list gReqBatch = [];          // per request: [[name, text, speaker], ...]
 
 list gLangCodes = [];         // server languages (discovered or fallback)
 list gLangNames = [];
@@ -661,9 +661,12 @@ handleEnroll(key id, string msg)
 
 // Flushes the head language of the queue into one batched
 // request: one request per language per timer tick (~1s
-// window). Lines that would push the batch over the raw-char
-// cap stay queued for the next tick, so the escaped body
-// always stays under the transport limit (256 x 6 bytes).
+// window). The first line of the head language always goes,
+// even when it alone exceeds the batch cap, so the queue can
+// never jam; further lines join while the batch stays under
+// the cap, keeping the escaped body under the wire limit.
+// Speaker metadata rides a parallel list, not the JSON body,
+// so the request body only carries the q array.
 flushDue()
 {
     if (llGetListLength(gQLang) == 0) return;
@@ -671,8 +674,8 @@ flushDue()
     if (!gOn || gCoreLimited || gOwnLimited) return;
     string lang = llList2String(gQLang, 0);
     string qj = "";
-    string meta = "";
     integer total = 0;
+    list batch = [];
     list kLang = [];
     list kName = [];
     list kText = [];
@@ -683,16 +686,11 @@ flushDue()
     {
         string l = llList2String(gQLang, i);
         string tx = llList2String(gQText, i);
-        if (l == lang && total + llStringLength(tx) <= BATCH_CHARS)
+        if (l == lang && (qj == "" || total + llStringLength(tx) <= BATCH_CHARS))
         {
-            if (qj != "")
-            {
-                qj += ",";
-                meta += ",";
-            }
+            if (qj != "") qj += ",";
             qj += "\"" + jsonEsc(tx) + "\"";
-            meta += "[\"" + jsonEsc(llList2String(gQName, i)) + "\",\"" +
-                jsonEsc(tx) + "\",\"" + (string)llList2Key(gQSpk, i) + "\"]";
+            batch += [[llList2String(gQName, i), tx, (string)llList2Key(gQSpk, i)]];
             total += llStringLength(tx);
         }
         else
@@ -723,7 +721,7 @@ flushDue()
     }
     gReq += [req];
     gReqLang += [lang];
-    gReqMeta += [meta];
+    gReqBatch += [batch];
 }
 
 // Delivers one translated element of a batch: drops
@@ -758,10 +756,10 @@ handleResponse(key id, integer status, string body)
     integer idx = llListFindList(gReq, [id]);
     if (idx < 0) return;
     string lang = llList2String(gReqLang, idx);
-    string meta = llList2String(gReqMeta, idx);
+    list batch = llList2List(gReqBatch, idx);
     gReq = llDeleteSubList(gReq, idx, idx);
     gReqLang = llDeleteSubList(gReqLang, idx, idx);
-    gReqMeta = llDeleteSubList(gReqMeta, idx, idx);
+    gReqBatch = llDeleteSubList(gReqBatch, idx, idx);
     if (status == 429)
     {
         if (!gOwnLimited)
@@ -779,24 +777,25 @@ handleResponse(key id, integer status, string body)
         return;
     }
     // {"translatedText":["...", ...]}: element order matches
-    // the request's q array, and meta carries the speaker name,
-    // original text and speaker key per element
+    // the request's q array, and the batch list carries the
+    // speaker name, original text and speaker key per element
     integer i = 0;
     integer go = TRUE;
     while (go)
     {
         string txt = llJsonGetValue(body, ["translatedText", i]);
-        string nm = llJsonGetValue(meta, [i, 0]);
-        string orig = llJsonGetValue(meta, [i, 1]);
-        string spk = llJsonGetValue(meta, [i, 2]);
-        if (txt == JSON_INVALID || nm == JSON_INVALID || orig == JSON_INVALID)
+        if (txt == JSON_INVALID || txt == JSON_NULL || i >= llGetListLength(batch))
             go = FALSE;
         else
         {
-            deliverElement(lang, nm, orig, spk, txt);
+            list el = llList2List(batch, i);
+            deliverElement(lang, llList2String(el, 0), llList2String(el, 1),
+                llList2String(el, 2), txt);
             i++;
         }
     }
+    if (DEBUG) llOwnerSay("[reverse debug] response " + (string)status +
+        " for " + lang + ", " + (string)i + " element(s).");
 }
 
 // Drops listeners who left the region, drifted out of range or
