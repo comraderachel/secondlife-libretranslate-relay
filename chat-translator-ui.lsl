@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.10.3 (beta). The same version is shown at runtime
+// Version: 0.10.4 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -23,7 +23,7 @@
 //   being translated; opt-outs are stored off the script heap.
 // ============================================================
 
-string VERSION  = "0.10.3";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.4";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -147,12 +147,18 @@ startVersionCheck()
         [HTTP_METHOD, "GET", HTTP_VERBOSE_THROTTLE, FALSE], "");
 }
 
-// All messages to the core go through here: LINK_ALL_OTHERS so
-// the pair works no matter which prim each script sits in, and
-// namespaced numbers so unrelated scripts ignore them.
+// All messages to the core go through here: LINK_SET, not
+// LINK_ALL_OTHERS. LINK_ALL_OTHERS excludes the sender's own
+// prim, so with both scripts in the same prim (the documented
+// layout) the core received nothing: Debug, Test, Pause and
+// config reload silently stopped while translation kept
+// working. LINK_SET reaches every prim including this one, so
+// the pair works in any layout; the UI has no link_message
+// handler, so its own copy is dropped harmlessly. The numbers
+// stay namespaced so unrelated scripts ignore them.
 sendCore(integer num, string str)
 {
-    llMessageLinked(LINK_ALL_OTHERS, num, str, "");
+    llMessageLinked(LINK_SET, num, str, "");
 }
 
 // Re-reads the stored configuration so the menu shows current
