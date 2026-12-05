@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-05
+
+### Fixed
+- The reverse script still died with a stack-heap collision after 0.14.4. Field readings showed the memory model was far off at these sizes: the UI (33.4KB source) reported 12,462 bytes free and the core (39.6KB) 11,992, so the reverse script at 45KB was over the 64KB cap before any runtime spike. Calibrated model: used = code bytes + 2 x string-literal bytes + 26,400 (predicts the core's reading to within 2 bytes). The reverse script was cut to 33.6KB source (predicted about 11.6KB free, same operating point as the field-proven core): the whole visitor-text localization block was removed (REV_SET, trAll/askI18n/i18nCached/langFor/utf8Bytes, the TRKEY.i18n.rev cache and its http_response branch), the enrollment dialog was removed from it, repairMojibake and the masked debug body were dropped, ENGLISH_MARKERS was trimmed, the queue cap is now QUEUE_MAX 6, BATCH_CHARS 96 and P_BODYMAX 2048.
+
+### Changed
+- Touch enrollment no longer hands off to a dialog inside the reverse listener. The UI script now hosts the language picker itself (new LANG_CH -731860, paged like the owner's target menu, prompt localized via two new UI_SET strings, public target language excluded) and sends the chosen code over LM_ENROLL (str = language code, id = resident); the reverse script enrolls directly. A bare /731858 now replies with a usage hint pointing at touch > My Language. The UI keeps its full localization; its predicted free memory is about 10KB, and it holds no growing queues. Core change is a version bump only. README and help notecard updated to match.
+
 ## [0.14.4] - 2026-12-05
 
 ### Fixed
