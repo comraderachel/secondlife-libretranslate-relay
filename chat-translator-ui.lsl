@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.14.0 (beta). The same version is shown at runtime
+// Version: 0.14.1 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -31,7 +31,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.14.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.14.1";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -49,6 +49,15 @@ integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_TEST    = 731853;  // string = line to run through the pipeline
 integer LM_TESTKEY = 731854;  // run the server/key test request
 integer LM_ENROLL  = 731856;  // reverse listener: key = toucher to enroll
+
+// llHTTPRequest parameter ids, defined explicitly so the
+// script compiles even where the built-in constants are
+// missing, same as the core and reverse scripts (the LSL
+// MIME constant is HTTP_MIMETYPE; anything else is a compile
+// error, and a misspelled one shipped 0.14.0's UI broken).
+integer P_METHOD  = 0;
+integer P_MIME    = 1;
+integer P_BODYMAX = 2;
 
 // Linkset-data storage slots, written here and read by both
 // scripts. Readable only with this password. The default is a
@@ -321,8 +330,8 @@ askI18n(string code)
     body += "}";
     gI18nLang = code;
     gI18nReq = llHTTPRequest(gServer,
-        [HTTP_METHOD, "POST", HTTP_MIME_TYPE, "application/json",
-         HTTP_BODY_MAXLENGTH, 16384, HTTP_VERBOSE_THROTTLE, FALSE], body);
+        [P_METHOD, "POST", P_MIME, "application/json",
+         P_BODYMAX, 16384, HTTP_VERBOSE_THROTTLE, FALSE], body);
     if (gI18nReq == NULL_KEY) gI18nLang = "";
 }
 
