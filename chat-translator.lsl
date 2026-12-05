@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.11.0 (beta). The same version is shown at runtime
+// Version: 0.12.0 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -12,12 +12,16 @@
 // and posts the translations. The touch menus, the first-setup
 // wizard, the resident opt-out dialogs, limits management and
 // the repository update check live in the companion
-// chat-translator-ui.lsl script in the same prim. Configuration
-// is shared through password-protected linkset data (TRKEY.*),
-// and the UI tells this core to reload after any change. The
-// product was split in two because the single script no longer
-// fit the runtime memory budget (repeated Stack-Heap
-// Collisions in the field).
+// chat-translator-ui.lsl script in the same prim. The optional
+// third script, chat-translator-reverse.lsl, delivers the
+// room's chat to enrolled residents in their own language; it
+// shares this core's API budget and pauses and resumes with
+// the rate-limit latch this core broadcasts as LM_RLIMIT.
+// Configuration is shared through password-protected linkset
+// data (TRKEY.*), and the UI tells this core to reload after
+// any change. The product was split in two because the single
+// script no longer fit the runtime memory budget (repeated
+// Stack-Heap Collisions in the field).
 //
 // - Listens to channel 0 (local chat) only, avatars only.
 //   Your own chat is never translated.
@@ -32,7 +36,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.11.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.12.0";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -43,6 +47,7 @@ integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_TEST    = 731853;  // string = line to run through the pipeline
 integer LM_TESTKEY = 731854;  // run the server/key test request
+integer LM_RLIMIT  = 731855;  // rate-limit latch broadcast: "1" set, "0" clear
 
 // Translations whose detected-language confidence is below
 // this (percent) are dropped on the public channel. Post-fix
@@ -716,6 +721,9 @@ handleResponse(key id, integer status, string body)
         if (!gRateLimited)
         {
             gRateLimited = TRUE;
+            // tell the linkset (the reverse listener shares this
+            // API budget) before the public notice
+            llMessageLinked(LINK_SET, LM_RLIMIT, "1", "");
             llSay(0, llGetObjectName() + ": server rate limit hit, some chat is not translated right now.");
         }
         return;
@@ -728,6 +736,7 @@ handleResponse(key id, integer status, string body)
     if (gRateLimited)
     {
         gRateLimited = FALSE;
+        llMessageLinked(LINK_SET, LM_RLIMIT, "0", "");
         llSay(0, llGetObjectName() + ": rate limit cleared, translating again.");
     }
     string txt = llJsonGetValue(body, ["translatedText"]);
