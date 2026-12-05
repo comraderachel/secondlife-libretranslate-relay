@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.10.5 (beta). The same version is shown at runtime
+// Version: 0.10.6 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -23,7 +23,7 @@
 //   being translated; opt-outs are stored off the script heap.
 // ============================================================
 
-string VERSION  = "0.10.5";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.6";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -111,11 +111,15 @@ string normalizeUrl(string u)
 }
 
 // TRUE when the object is deeded to a group: the owner key is
-// then the group's, so owner-only UI cannot work.
+// then the group's, so owner-only UI cannot work. llGetOwner()
+// is documented to return the group's key when deeded; the
+// OBJECT_OWNER entry of llGetObjectDetails does not reliably
+// match OBJECT_GROUP on deeded objects (field-verified 0.10.5:
+// a deeded box sailed past this guard), so the comparison goes
+// through llGetOwner() instead.
 integer groupOwned()
 {
-    list own = llGetObjectDetails(llGetKey(), [OBJECT_OWNER, OBJECT_GROUP]);
-    return llList2Key(own, 0) == llList2Key(own, 1);
+    return llGetOwner() == llList2Key(llGetObjectDetails(llGetKey(), [OBJECT_GROUP]), 0);
 }
 
 // TRUE if version b is newer than version a. Both are plain
