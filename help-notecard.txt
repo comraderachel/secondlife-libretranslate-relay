@@ -117,6 +117,36 @@ HOW IT DECIDES WHAT TO TRANSLATE
 
 =====================================================
 
+REVERSE LISTENER (optional)
+
+The public translation above covers the room's target
+language. The reverse listener covers the opposite need: you
+read another language better than the room's chat. If the
+owner installed it, anyone within about 20m can enroll:
+
+Say: /731858 es
+(or any language code or name; just /731858 opens a dialog)
+
+Nearby local chat is then translated into your language and
+delivered to you privately, like:
+
+[Their Name] Donde esta la estacion de tren?
+
+- Say /731858 stop to leave.
+- The box's public target language is never offered: those
+  translations already appear in open chat for everyone.
+- Lines already in your own language are not repeated to you,
+  and junk lines are filtered just like the public side.
+- At most two languages and eight listeners are served at
+  once; a further request is told so honestly.
+- Listeners who leave the region or go quiet for 30 minutes
+  are dropped automatically; say /731858 again to return.
+- Your translations share the box's API budget. When the
+  server rate-limits the box, reverse delivery pauses with it
+  and resumes automatically.
+
+=====================================================
+
 TROUBLESHOOTING
 
 "The server rejected that key"      Your key is wrong or
