@@ -48,7 +48,7 @@ The /translate endpoint is appended automatically if you leave it off.
 
 On/Off, Target (the languages the server actually supports, paged when the list cannot fit one dialog), Server, Set Key, Limits (30/min default, 60/min option), Debug, Test (run any line through the pipeline, reported to the owner only), Update (check the repository for a newer version), Clear Key, Help.
 
-Anyone other than the owner who touches the box gets the opt-out dialog instead of the menu: Stop Translating Me means their chat is never translated and never sent to the server, and Translate Me undoes it. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer.
+Anyone other than the owner who touches the box gets the opt-out dialog instead of the menu: Stop Translating Me means their chat is never translated and never sent to the server, and Translate Me undoes it. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer. The dialog and its messages appear in the toucher's language when their viewer shares it and the server supports it: the English wording is machine-translated by the server once per language and cached in protected linkset data, English otherwise.
 
 The object shows floating text when something is wrong (needs setup, no server response, server error, API key rejected, rate limited, deeded to group). A healthy box shows no text at all: the status line clears itself on the next successful request.
 
@@ -68,6 +68,7 @@ Details worth knowing:
 - The owner's own chat is deliberately included: enrolled listeners asked for the room's chat, and the owner is part of the room. Speakers who opted out are never translated, in either direction.
 - Listeners who leave the region, drift beyond 25 meters or go quiet for 30 minutes are dropped automatically; they can re-enroll with the same command.
 - Reverse requests share the core's API key and budget. When the server rate-limits either script, both pause and enrolled listeners are told, resuming automatically when the limit clears.
+- The enrollment dialog, confirmations and pause/resume notices are localized the same way as the opt-out dialog: shown in the resident's language when the server supports it, English otherwise. Each listener's status notices use the language they enrolled for.
 
 ## How it filters chat
 
