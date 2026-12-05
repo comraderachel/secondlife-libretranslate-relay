@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.12.0 (beta). The same version is shown at runtime
+// Version: 0.13.0 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -36,7 +36,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.12.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.13.0";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -86,6 +86,7 @@ string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
 string STORE_TARGET = "TRKEY.target";
 string STORE_LANGS = "TRKEY.langs";  // server language list this core fetches
+string STORE_REV   = "TRKEY.rev";    // reverse listener's "active" flag
 string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
 string STORE_PASS = "ol-tr-v1";
 
@@ -900,6 +901,7 @@ default
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_TARGET, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_LANGS, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_REV, STORE_PASS);
             integer found = TRUE;
             while (found)
             {
