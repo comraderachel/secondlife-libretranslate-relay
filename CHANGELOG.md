@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-05
+
+### Fixed
+- The UI's visitor-text translation request named a nonexistent constant (HTTP_MIME_TYPE; the LSL constant is HTTP_MIMETYPE), so the 0.14.0 UI script failed to compile with "name not defined within scope". The request now uses the same explicitly declared llHTTPRequest parameter ids the core and reverse scripts already use (P_METHOD, P_MIME, P_BODYMAX), which compile everywhere regardless of the viewer's built-in constant set. Core and reverse changes are a version bump only.
+
 ## [0.14.0] - 2026-12-05
 
 ### Added
