@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.10.6 (beta). The same version is shown at runtime
+// Version: 0.11.0 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -23,7 +23,7 @@
 //   being translated; opt-outs are stored off the script heap.
 // ============================================================
 
-string VERSION  = "0.10.6";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.11.0";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -53,11 +53,13 @@ string STORE_DONE = "TRKEY.setup_done";
 string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
 string STORE_TARGET = "TRKEY.target";
+string STORE_LANGS = "TRKEY.langs";  // language list the core fetches
 string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
 string STORE_PASS = "ol-tr-v1";
 
 list LANGS = ["English","Spanish","French","German","Portuguese","Italian","Japanese","Russian","Dutch","Polish"];
 list CODES = ["en","es","fr","de","pt","it","ja","ru","nl","pl"];
+integer TGT_PAGE = 9;         // languages per target-menu page once paging kicks in
 
 // ---------- state ----------
 key     gOwner;
@@ -76,7 +78,10 @@ integer ASK_KEY = 0;
 integer ASK_URL = 1;
 integer ASK_TEST = 2;
 key     gVerReq = NULL_KEY;    // in-flight version check
-string  gVerNew = "";          // newer version found in the repository
+string  gVerNew = "";           // newer version found in the repository
+list    gLangCodes = [];        // server languages (discovered or fallback)
+list    gLangNames = [];
+integer gTgtPage = 0;           // current target-menu page
 
 // ---------- helpers ----------
 
@@ -165,6 +170,41 @@ sendCore(integer num, string str)
     llMessageLinked(LINK_SET, num, str, "");
 }
 
+// Re-reads the core's TRKEY.langs ("code|Name,code|Name,...")
+// into gLangCodes/gLangNames. Falls back to the hardcoded
+// lists when the core has not run its discovery yet, so the
+// menus always have something to show.
+refreshLangs()
+{
+    gLangCodes = CODES;
+    gLangNames = LANGS;
+    string s = llLinksetDataReadProtected(STORE_LANGS, STORE_PASS);
+    if (s == "") return;
+    list pairs = llParseString2List(s, [","], []);
+    integer n = llGetListLength(pairs);
+    if (n == 0) return;
+    list codes = [];
+    list names = [];
+    integer i;
+    for (i = 0; i < n; i++)
+    {
+        list kv = llParseString2List(llList2String(pairs, i), ["|"], []);
+        string c = llList2String(kv, 0);
+        string nm = llList2String(kv, 1);
+        if (nm == "") nm = c;
+        if (c != "")
+        {
+            codes += [c];
+            names += [nm];
+        }
+    }
+    if (llGetListLength(codes) > 0)
+    {
+        gLangCodes = codes;
+        gLangNames = names;
+    }
+}
+
 // Re-reads the stored configuration so the menu shows current
 // values. The core reloads the same slots on LM_RELOAD.
 loadConfig()
@@ -177,7 +217,8 @@ loadConfig()
     gQueue = (integer)llLinksetDataReadProtected(STORE_QUEUE, STORE_PASS);
     if (gQueue < 1) gQueue = 3;
     gTarget = llLinksetDataReadProtected(STORE_TARGET, STORE_PASS);
-    if (llListFindList(CODES, [gTarget]) < 0) gTarget = "en";
+    refreshLangs();
+    if (llListFindList(gLangCodes, [gTarget]) < 0) gTarget = "en";
 }
 
 // ---------- prompts ----------
@@ -289,11 +330,12 @@ string keyState()
 mainMenu()
 {
     menuListen();
+    refreshLangs();          // names may have arrived since the last look
     string on = "ON";
     if (!gOn) on = "OFF";
-    integer ti = llListFindList(CODES, [gTarget]);
-    string lang = "English";
-    if (ti >= 0) lang = llList2String(LANGS, ti);
+    integer ti = llListFindList(gLangCodes, [gTarget]);
+    string lang = gTarget;
+    if (ti >= 0) lang = llList2String(gLangNames, ti);
     string srv = gServer;
     if (srv == "") srv = "not set";
     llDialog(gOwner,
@@ -302,7 +344,7 @@ mainMenu()
         "\nServer: " + srv +
         "\nAPI key: " + keyState() +
         "\nLimits: 1 line/" + (string)gPace + "s, queue " + (string)gQueue +
-        "\nDebug: " + (string)gDebug +
+        "\nDebug: " + llList2String(["disabled", "enabled"], gDebug) +
         "\nVersion: " + VERSION +
         llList2String(["", "\nUpdate available: " + gVerNew], gVerNew != "") +
         "\n\nTranslating: nearby residents' local chat.",
@@ -312,8 +354,33 @@ mainMenu()
 targetMenu()
 {
     menuListen();
-    list buttons = LANGS + ["Back"];
-    llDialog(gOwner, "Translate incoming chat into which language?", buttons, MENU_CH);
+    refreshLangs();
+    integer n = llGetListLength(gLangCodes);
+    list buttons = [];
+    string txt = "Translate incoming chat into which language?";
+    // up to ten languages plus Back fit one dialog (twelve
+    // buttons is the viewer's hard cap, and an over-long list
+    // would silently lose the extras); longer lists page
+    if (n <= 10)
+    {
+        gTgtPage = 0;
+        buttons = gLangNames + ["Back"];
+    }
+    else
+    {
+        integer pages = (n + TGT_PAGE - 1) / TGT_PAGE;
+        if (gTgtPage < 0) gTgtPage = 0;
+        if (gTgtPage >= pages) gTgtPage = pages - 1;
+        integer first = gTgtPage * TGT_PAGE;
+        integer last = first + TGT_PAGE - 1;
+        if (last >= n) last = n - 1;
+        integer i;
+        for (i = first; i <= last; i++)
+            buttons += [llList2String(gLangNames, i)];
+        buttons += ["Back", "Next >", "< Prev"];
+        txt += "\nPage " + (string)(gTgtPage + 1) + " of " + (string)pages;
+    }
+    llDialog(gOwner, txt, buttons, MENU_CH);
 }
 
 limitsMenu()
@@ -389,6 +456,7 @@ default
             llLinksetDataDeleteProtected(STORE_PACE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_TARGET, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_LANGS, STORE_PASS);
             // wipe every per-resident opt-out entry; chunked so
             // the key list stays small on a tight heap
             integer found = TRUE;
@@ -502,6 +570,19 @@ default
         {
             if (msg == "Target")
             {
+                gTgtPage = 0;
+                targetMenu();
+                return;
+            }
+            if (msg == "Next >")
+            {
+                gTgtPage++;
+                targetMenu();
+                return;
+            }
+            if (msg == "< Prev")
+            {
+                gTgtPage--;
                 targetMenu();
                 return;
             }
@@ -572,10 +653,10 @@ default
             }
             else
             {
-                integer li = llListFindList(LANGS, [msg]);
+                integer li = llListFindList(gLangNames, [msg]);
                 if (li >= 0)
                 {
-                    gTarget = llList2String(CODES, li);
+                    gTarget = llList2String(gLangCodes, li);
                     llLinksetDataWriteProtected(STORE_TARGET, gTarget, STORE_PASS);
                     llOwnerSay("Translations now target " + msg + ".");
                     sendCore(LM_RELOAD, "");
