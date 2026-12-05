@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.12.0 (beta). The same version is shown at runtime
+// Version: 0.13.0 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -26,7 +26,7 @@
 //   being translated; opt-outs are stored off the script heap.
 // ============================================================
 
-string VERSION  = "0.12.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.13.0";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -43,6 +43,7 @@ integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_TEST    = 731853;  // string = line to run through the pipeline
 integer LM_TESTKEY = 731854;  // run the server/key test request
+integer LM_ENROLL  = 731856;  // reverse listener: key = toucher to enroll
 
 // Linkset-data storage slots, written here and read by both
 // scripts. Readable only with this password. The default is a
@@ -57,6 +58,7 @@ string STORE_PACE = "TRKEY.pace";
 string STORE_QUEUE = "TRKEY.queue";
 string STORE_TARGET = "TRKEY.target";
 string STORE_LANGS = "TRKEY.langs";  // language list the core fetches
+string STORE_REV   = "TRKEY.rev";    // reverse listener's "active" flag
 string OPT_PREFIX = "TRKEY.opt.";    // per-resident opt-out entries
 string STORE_PASS = "ol-tr-v1";
 
@@ -168,9 +170,9 @@ startVersionCheck()
 // the pair works in any layout; the UI has no link_message
 // handler, so its own copy is dropped harmlessly. The numbers
 // stay namespaced so unrelated scripts ignore them.
-sendCore(integer num, string str)
+sendCore(integer num, string str, key id)
 {
-    llMessageLinked(LINK_SET, num, str, "");
+    llMessageLinked(LINK_SET, num, str, id);
 }
 
 // Re-reads the core's TRKEY.langs ("code|Name,code|Name,...")
@@ -265,7 +267,7 @@ saveServer(string url)
     gServer = url;
     llLinksetDataWriteProtected(STORE_URL, gServer, STORE_PASS);
     llOwnerSay("Server set to " + gServer);
-    sendCore(LM_RELOAD, "");
+    sendCore(LM_RELOAD, "", NULL_KEY);
     llOwnerSay("Now the API key. Leave blank if none needed.");
     askKey();
 }
@@ -291,21 +293,47 @@ integer optedOut(key id)
     return llLinksetDataReadProtected(OPT_PREFIX + (string)id, STORE_PASS) != "";
 }
 
+// TRUE when the reverse listener script is installed and
+// active: it writes this flag when it starts serving, so the
+// visitor dialog can offer touch enrollment without talking
+// to an absent script.
+integer reverseActive()
+{
+    return llLinksetDataReadProtected(STORE_REV, STORE_PASS) == "1";
+}
+
 askOptOut(key id)
 {
     string stateTxt = "This device translates nearby local chat that is not in the target language.";
     if (optedOut(id))
         stateTxt = "You are opted out: your chat is never translated or sent to the server.";
+    // the reverse listener (when installed and active) offers
+    // touch enrollment alongside the opt-out, so nobody has to
+    // know the /731858 command to find it
+    list buttons = ["Stop Translating Me", "Translate Me"];
+    if (reverseActive())
+    {
+        buttons += ["My Language"];
+        stateTxt += " Or receive the chat translated into your own language.";
+    }
+    buttons += ["Never Mind"];
     llListenRemove(gOptHandle);
     gOptHandle = llListen(OPT_CH, "", id, "");
     llDialog(id,
         "Opossum Labs Chat Translator\n\n" + stateTxt + "\n\nWhat would you like to do?",
-        ["Stop Translating Me", "Translate Me", "Never Mind"], OPT_CH);
+        buttons, OPT_CH);
     llSetTimerEvent(120.0);
 }
 
 handleOptOut(key id, string msg)
 {
+    if (msg == "My Language")
+    {
+        // hand the toucher to the reverse listener, which opens
+        // its own language dialog on its own channel
+        sendCore(LM_ENROLL, "", id);
+        return;
+    }
     if (msg == "Stop Translating Me")
     {
         if (!optedOut(id))
@@ -403,7 +431,7 @@ setLimits(integer pace, integer queue)
     llLinksetDataWriteProtected(STORE_PACE, (string)gPace, STORE_PASS);
     llLinksetDataWriteProtected(STORE_QUEUE, (string)gQueue, STORE_PASS);
     llOwnerSay("Limits set: one line every " + (string)gPace + "s, queue " + (string)gQueue + ".");
-    sendCore(LM_RELOAD, "");
+    sendCore(LM_RELOAD, "", NULL_KEY);
 }
 
 help()
@@ -460,6 +488,7 @@ default
             llLinksetDataDeleteProtected(STORE_QUEUE, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_TARGET, STORE_PASS);
             llLinksetDataDeleteProtected(STORE_LANGS, STORE_PASS);
+            llLinksetDataDeleteProtected(STORE_REV, STORE_PASS);
             // wipe every per-resident opt-out entry; chunked so
             // the key list stays small on a tight heap
             integer found = TRUE;
@@ -481,7 +510,16 @@ default
             }
             llResetScript();
         }
-        if (change & CHANGED_INVENTORY) llResetScript();
+        if (change & CHANGED_INVENTORY)
+        {
+            // the reverse listener may have been added or
+            // removed: clear its presence flag so the visitor
+            // dialog cannot offer a button to an absent script.
+            // A still-installed listener resets too (its own
+            // CHANGED_INVENTORY handler) and rewrites the flag.
+            llLinksetDataDeleteProtected(STORE_REV, STORE_PASS);
+            llResetScript();
+        }
     }
 
     touch_start(integer total)
@@ -540,7 +578,7 @@ default
             if (gAskMode == ASK_TEST)
             {
                 string line = llStringTrim(msg, STRING_TRIM);
-                if (line != "") sendCore(LM_TEST, line);
+                if (line != "") sendCore(LM_TEST, line, NULL_KEY);
                 return;
             }
             string k = llStringTrim(msg, STRING_TRIM);
@@ -551,8 +589,8 @@ default
                 gKey = "";
                 llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
                 llOwnerSay("No key it is. Testing the server...");
-                sendCore(LM_RELOAD, "");
-                sendCore(LM_TESTKEY, "");
+                sendCore(LM_RELOAD, "", NULL_KEY);
+                sendCore(LM_TESTKEY, "", NULL_KEY);
                 return;
             }
             if (!validKey(k))
@@ -564,8 +602,8 @@ default
             llLinksetDataWriteProtected(STORE_KEY, gKey, STORE_PASS);
             llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
             llOwnerSay("API key saved. Testing it...");
-            sendCore(LM_RELOAD, "");
-            sendCore(LM_TESTKEY, "");
+            sendCore(LM_RELOAD, "", NULL_KEY);
+            sendCore(LM_TESTKEY, "", NULL_KEY);
             return;
         }
 
@@ -636,7 +674,7 @@ default
             if (msg == "On/Off")
             {
                 gOn = !gOn;
-                sendCore(LM_ONOFF, llList2String(["0", "1"], gOn));
+                sendCore(LM_ONOFF, llList2String(["0", "1"], gOn), NULL_KEY);
                 if (gOn) llOwnerSay("Translating enabled.");
                 else llOwnerSay("Translating paused.");
             }
@@ -644,13 +682,13 @@ default
             {
                 llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
                 gKey = "";
-                sendCore(LM_RELOAD, "");
+                sendCore(LM_RELOAD, "", NULL_KEY);
                 llOwnerSay("API key cleared. Touch > Set Key.");
             }
             else if (msg == "Debug")
             {
                 gDebug = !gDebug;
-                sendCore(LM_DEBUG, llList2String(["0", "1"], gDebug));
+                sendCore(LM_DEBUG, llList2String(["0", "1"], gDebug), NULL_KEY);
                 llOwnerSay("UI free memory: " + (string)llGetFreeMemory() +
                     " bytes; the core reports its own.");
             }
@@ -662,7 +700,7 @@ default
                     gTarget = llList2String(gLangCodes, li);
                     llLinksetDataWriteProtected(STORE_TARGET, gTarget, STORE_PASS);
                     llOwnerSay("Translations now target " + msg + ".");
-                    sendCore(LM_RELOAD, "");
+                    sendCore(LM_RELOAD, "", NULL_KEY);
                 }
             }
             mainMenu();
