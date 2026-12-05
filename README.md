@@ -57,7 +57,7 @@ The script was tuned on live field logs from a working venue. In order, cheaply 
 - Channel 0, avatars only, about 20m range. The owner's own chat and object chat are never translated.
 - Discord-style relay prefixes ([Relay] Name :) are stripped and credited before translation.
 - Zero-request heuristics skip obvious English, emotes, lone English words like lol, and text with no letters.
-- Very short lines (one or two words) are posted publicly only when detection is nearly certain, 90% confidence against 60% for longer lines, and the result passes the junk filters, so "pobrecito" reaches the room while misdetected names and nonsense still drop silently. Universal replies (si, oui, gracias, danke...) post publicly.
+- One- and two-word lines are gated before any request: laughter (haha, hihi...), elongated words (Meeeeechii, soooo...) and plain-ASCII slang like okie or lul are skipped without spending API budget. A short line only reaches the server when it carries a universal reply word (si, oui, gracias, danke...), a foreign-language hint, or the speaker's shared viewer language is non-English. Anything that still gets through faces 90% detection confidence instead of 60%, so "pobrecito" reaches the room while misdetected names and nonsense still drop silently.
 - Server-side language detection is the final arbiter. Lines already in the target language are dropped, with one retry when the detector is unsure.
 - Low-confidence detections are dropped on the public channel (real lines measured 90-100, garbage 11-29).
 - No-op translations and mostly-copied output are dropped: words and languages the model does not know stay silent instead of producing word salad.
