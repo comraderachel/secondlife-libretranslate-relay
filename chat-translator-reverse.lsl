@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.12.0 (beta). The same version is shown at the
+// Version: 0.13.0 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -17,13 +17,14 @@
 // the speaker's name because delivery order is not
 // guaranteed.
 //
-// Enrollment: say "/731858 <language>" within 20 meters
-// (for example "/731858 es", or just "/731858" to get a
-// language dialog; "/731858 stop" leaves). At most two
-// languages are served at once (API budget) and the refusal
-// is honest about it. The box's public target language is
-// never offered: the core already posts those translations
-// in open chat.
+// Enrollment: touch the box and pick "My Language" (the
+// visitor dialog offers it whenever this script is active),
+// or say "/731858 <language>" within 20 meters (for example
+// "/731858 es", or just "/731858" to get the same dialog;
+// "/731858 stop" leaves). At most two languages are served
+// at once (API budget) and the refusal is honest about it.
+// The box's public target language is never offered: the
+// core already posts those translations in open chat.
 //
 // The owner's own chat is deliberately included: enrolled
 // listeners asked for the room's chat, and the owner is part
@@ -38,18 +39,20 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.12.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.13.0";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // enrollment dialog responses
 
 // Link message numbers shared with the other two scripts,
 // namespaced into the product's channel range. The UI sends
-// LM_RELOAD/LM_ONOFF/LM_DEBUG; the core sends LM_RLIMIT.
+// LM_RELOAD/LM_ONOFF/LM_DEBUG/LM_ENROLL; the core sends
+// LM_RLIMIT.
 integer LM_RELOAD  = 731850;  // configuration changed: re-read stored state
 integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_RLIMIT   = 731855;  // core rate-limit latch: "1" set, "0" clear
+integer LM_ENROLL   = 731856;  // toucher (id) wants the language dialog
 
 // Linkset-data storage slots, written by the UI script (and
 // TRKEY.langs by the core) and only read here.
@@ -58,6 +61,7 @@ string STORE_URL   = "TRKEY.api_url";
 string STORE_DONE  = "TRKEY.setup_done";
 string STORE_TARGET = "TRKEY.target";
 string STORE_LANGS = "TRKEY.langs";
+string STORE_REV   = "TRKEY.rev";    // this script's "active" flag
 string OPT_PREFIX  = "TRKEY.opt.";
 string STORE_PASS  = "ol-tr-v1";
 
@@ -331,7 +335,11 @@ string langName(string code)
 
 // Starts listening once the box is configured; safe to call
 // again (setup wizard completing, LM_RELOAD) and does nothing
-// when already active or still unconfigured.
+// when already active or still unconfigured. Also publishes
+// the presence flag the UI reads to offer touch enrollment:
+// a visitor dialog button that would talk to an absent script
+// would be a dead button, so the UI shows it only while this
+// flag says the listener is live.
 activate()
 {
     if (gChatHandle) return;
@@ -341,6 +349,7 @@ activate()
     gChatHandle = llListen(0, "", NULL_KEY, "");
     gEnrollHandle = llListen(ENROLL_CH, "", NULL_KEY, "");
     llSetTimerEvent(1.0);
+    llLinksetDataWriteProtected(STORE_REV, "1", STORE_PASS);
 }
 
 // ---------- helpers: line gate ----------
@@ -947,6 +956,12 @@ default
 
     link_message(integer from, integer num, string str, key id)
     {
+        if (num == LM_ENROLL)
+        {
+            // the UI's visitor dialog handed over a toucher
+            if (gChatHandle) openRDialog(id);
+            return;
+        }
         if (num == LM_RELOAD)
         {
             loadConfig();
