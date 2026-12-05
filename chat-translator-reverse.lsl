@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.14.2 (beta). The same version is shown at the
+// Version: 0.14.3 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -46,7 +46,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.14.2";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.14.3";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // enrollment dialog responses
@@ -120,7 +120,10 @@ string HINT_IT = " che di sono molto bene non con per questo quello anche come s
 string HINT_PT = " nao uma com voce isso mas como muito bem sim o os um";
 string HINT_NL = " wat niet een maar dat heb je jij zo over voor met ik is zijn";
 string HINT_PL = " nie jest tak ale jak czy tego co dla";
-string HINTS_ALL = HINT_ES + HINT_FR + HINT_DE + HINT_IT + HINT_PT + HINT_NL + HINT_PL;
+// Built in state_entry: LSL global initializers must be
+// constant expressions and cannot reference other globals
+// (a global-to-global concat here is a syntax error).
+string HINTS_ALL;
 
 // ---------- visitor text (localization source) ----------
 // English source text for everything an enrolled or
@@ -1124,6 +1127,8 @@ default
     state_entry()
     {
         gOwner = llGetOwner();
+        HINTS_ALL = HINT_ES + HINT_FR + HINT_DE + HINT_IT +
+            HINT_PT + HINT_NL + HINT_PL;
         if (groupOwned()) return;      // inert when deeded, like the others
         loadConfig();
         activate();
