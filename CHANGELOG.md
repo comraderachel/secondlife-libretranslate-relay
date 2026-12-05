@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-05
+
+### Added
+- Touch enrollment for the reverse listener. The visitor dialog (what a non-owner gets when touching the box) gains a "My Language" button that opens the same language dialog as the /731858 command, so nobody has to know the command to find the feature: the touch that offers the opt-out now also offers enrollment. The button appears only while the reverse listener script is installed, active and configured: the listener publishes a presence flag in protected linkset data when it starts serving, the UI clears that flag on inventory changes and owner transfer (an owner-change wipe now also clears it in the core), and a still-installed listener rewrites the flag as it resets, so the menu never offers a button that talks to an absent script. The hand-off rides a new LM_ENROLL link message carrying the toucher, which is why sendCore gained a key field; the chat command stays as the quiet alternative.
+
 ## [0.12.0] - 2026-12-05
 
 ### Added
