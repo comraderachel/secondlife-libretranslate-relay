@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.10.2 (beta). The same version is shown at runtime
+// Version: 0.10.3 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,7 +32,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.10.2";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.10.3";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -106,7 +106,7 @@ integer F_TEST  = 4;         // test mode
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
-string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did dont cant wont should would could not no me my mine our ours we us they them he she his her hers there here with for from about just like love know think get got go going goes come came back now then than so very really oh hey hi ok okay yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
+string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did dont cant wont should would could not no me my mine our ours we us they them he she his her hers there here with for from about just like love know think get got go going goes come came back now then than so very really oh hey hi ok okay yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk okie lul lulz lel lawl";
 
 // Universal reply and courtesy words ("si", "oui", "gracias"):
 // always sent to the server even though lone words face the
@@ -114,6 +114,12 @@ string ENGLISH_MARKERS = " the a an i you your it its is are was were am been th
 // translation value. Pad with spaces and match whole-word,
 // like ENGLISH_MARKERS.
 string REPLY_WORDS = " si ja da oui hai nein nyet hola adios ciao danke gracias merci bitte salut grazie prego";
+
+// Laughter and other vocalizations. They carry no translation
+// value in any language the server supports, and the detector
+// confidently misreads them ("hihi Rachels!" as German "hi
+// Hi"), so they are skipped whole, matching whole words only.
+string VOCALS = " haha hihi hehe hoho muahaha mwahaha";
 
 // Words that are not English but are very common in languages
 // the server supports (Scandinavian, German, Dutch, and
@@ -242,7 +248,7 @@ string repairMojibake(string s)
 // when the server is confident in the language and the result
 // passes the junk filters, so "pobrecito" reaches the room
 // while misdetected names and nonsense still drop silently.
-integer needsTranslation(string msg)
+integer needsTranslation(string msg, key id)
 {
     msg = llStringTrim(llToLower(msg), STRING_TRIM);
     integer len = llStringLength(msg);
@@ -307,6 +313,75 @@ integer needsTranslation(string msg)
             llSubStringIndex(" " + ENGLISH_MARKERS + " ",
                 " " + llList2String(words, 0) + " ") >= 0)
             return 0;
+        // Short lines (one or two words) face a hard gate before
+        // any request is spent. Field data: the detector is
+        // confidently wrong exactly here ("nini razzy" as Polish
+        // "common", "okie" as Polish "eyes", "lul" as Dutch
+        // "dick"), and near-copies of elongations ("Meeeeechii"
+        // back as "Meeeechii") dodge the server-side no-op and
+        // echo filters. Vocalizations are noise in every
+        // language, so they skip regardless of hints or the
+        // speaker's viewer language. Plain-ASCII lines with no
+        // foreign hint default to skip too: short strings carry
+        // almost no translation value, and a known reply word,
+        // a foreign hint or a non-English shared viewer language
+        // are the only things that let one through.
+        if (n < 3)
+        {
+            integer vw;                      // vocalization or elongation scan
+            for (vw = 0; vw < n; vw++)
+            {
+                string w = llList2String(words, vw);
+                if (llStringLength(w) > 0 &&
+                    llSubStringIndex(" " + VOCALS + " ", " " + w + " ") >= 0)
+                    return 0;
+                // three or more identical letters in a row is
+                // an elongation; no real word in a supported
+                // language contains one
+                integer wl = llStringLength(w);
+                integer run = 1;
+                integer ci;
+                for (ci = 1; ci < wl; ci++)
+                {
+                    if (llGetSubString(w, ci, ci) ==
+                        llGetSubString(w, ci - 1, ci - 1))
+                    {
+                        run++;
+                        if (run >= 3) return 0;
+                    }
+                    else run = 1;
+                }
+            }
+            // survived the noise checks: plain-ASCII short lines
+            // now need a positive signal to reach the server
+            if (!foreign)
+            {
+                integer allow = FALSE;
+                integer aw;
+                for (aw = 0; aw < n && !allow; aw++)
+                {
+                    string w = llList2String(words, aw);
+                    if (llStringLength(w) > 0 &&
+                        (llSubStringIndex(" " + REPLY_WORDS + " ",
+                            " " + w + " ") >= 0 ||
+                         llSubStringIndex(" " + FOREIGN_HINTS + " ",
+                            " " + w + " ") >= 0))
+                        allow = TRUE;
+                }
+                if (!allow)
+                {
+                    // the speaker's shared viewer language is the
+                    // backup signal: empty or unrecognized returns
+                    // mean no information, and "en"/"en-us" count
+                    // as English, never as an allow
+                    string vl = llGetAgentLanguage(id);
+                    if (vl != "" && llGetSubString(vl, 0, 1) != "en" &&
+                        llListFindList(CODES, [vl]) >= 0)
+                        allow = TRUE;
+                }
+                if (!allow) return 0;
+            }
+        }
         // foreign hints: a word that is common in another
         // supported language and never English means the line
         // is probably not English. Stand the marker skip down
@@ -502,7 +577,7 @@ runTest(string msg)
 {
     msg = llStringTrim(msg, STRING_TRIM);
     if (msg == "") return;
-    integer v = needsTranslation(msg);
+    integer v = needsTranslation(msg, NULL_KEY);
     if (v == 0)
     {
         llOwnerSay("[test] heuristic skip: would not send this line.");
@@ -623,7 +698,10 @@ handleResponse(key id, integer status, string body)
     // two words, e.g. a name call like "nini razzy") face a
     // higher bar: short strings are exactly where the detector
     // is confidently wrong, while real short words still clear
-    // it.
+    // it. The heuristic layer now denies short hintless lines
+    // before they are sent; this bar is the backstop for the
+    // short lines that still arrive with a hint, an accent or
+    // the speaker's shared viewer language.
     list iw = llParseString2List(llToLower(orig), SEPS, []);
     integer iw_n = llGetListLength(iw);
     integer minconf = MIN_CONF;
@@ -803,7 +881,7 @@ default
                 }
             }
         }
-        integer v = needsTranslation(msg);
+        integer v = needsTranslation(msg, id);
         // the speaker's shared viewer language, if any, rides
         // along to break unsure-detection ties
         if (v > 0) sendTranslation(speaker, msg, FALSE, llGetAgentLanguage(id), FALSE);
