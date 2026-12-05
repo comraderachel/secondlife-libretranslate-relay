@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.2 (beta). The same version is shown at the
+// Version: 0.15.3 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -19,9 +19,9 @@
 //
 // Enrollment: touch the box and pick "My Language" (the
 // visitor dialog offers it whenever this script is active;
-// the UI script hosts the language picker and hands the
-// choice over), or say "/731858 <language>" within 20
-// meters (for example "/731858 es"; "/731858 stop" leaves).
+// this script hosts the language picker), or say
+// "/731858 <language>" within 20 meters (for example
+// "/731858 es"; "/731858 stop" leaves).
 // At most two languages are served at once (API budget) and
 // the refusal is honest about it. The box's public target
 // language is never offered: the core already posts those
@@ -31,12 +31,12 @@
 // listeners asked for the room's chat, and the owner is part
 // of the room. Speakers who opted out are never translated.
 //
-// Everything this script says is English. It runs close to
-// the 64KB script memory cap (stack-heap collisions were seen
-// at 0.14.3 and 0.14.4), so the enrollment dialog moved into
-// the UI script (which has headroom and keeps its localized
-// dialogs) and this script keeps no translatable text, no
-// dialog of its own, a small queue and small HTTP bodies.
+// Everything this script says is English, including the
+// language picker (the UI script keeps the localized visitor
+// dialog and is now the memory-tight one). This script runs
+// close to the 64KB cap (stack-heap collisions were seen at
+// 0.14.3 and 0.14.4), so it keeps no translatable text, a
+// small queue and small HTTP bodies.
 //
 // The server URL, API key, target language and language list
 // are read from the password-protected linkset data the UI
@@ -47,9 +47,10 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.2";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.3";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
+integer RDIALOG_CH = -731859;  // language-picker dialog responses
 
 // Link message numbers shared with the other two scripts,
 // namespaced into the product's channel range. The UI sends
@@ -59,7 +60,7 @@ integer LM_RELOAD  = 731850;  // configuration changed: re-read stored state
 integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_RLIMIT   = 731855;  // core rate-limit latch: "1" set, "0" clear
-integer LM_ENROLL   = 731856;  // UI picked a language: str = code, id = resident
+integer LM_ENROLL   = 731856;  // str empty: open picker; else str = code, id = resident
 
 // Linkset-data storage slots, written by the UI script (and
 // TRKEY.langs by the core) and only read here.
@@ -139,6 +140,11 @@ list gLangNames = [];
 
 integer gChatHandle = 0;      // channel-0 listen
 integer gEnrollHandle = 0;    // enrollment command listen
+integer gRDialogHandle = 0;   // language-picker dialog listen
+key     gRDialogAv = NULL_KEY;
+list    gRDialogCodes = [];   // languages offered in the open picker
+list    gRDialogNames = [];
+integer gRDialogExpire = 0;
 integer gTick = 0;
 
 // per-line scan results (set by scanChars/scanWords, consumed
@@ -557,6 +563,67 @@ enroll(key id, string code)
         langName(code) + ". Say /731858 stop to leave.");
 }
 
+// ---------- helpers: language picker ----------
+
+closeRDialog()
+{
+    if (gRDialogHandle) llListenRemove(gRDialogHandle);
+    gRDialogHandle = 0;
+    gRDialogAv = NULL_KEY;
+    gRDialogCodes = [];
+    gRDialogNames = [];
+}
+
+// The language picker, hosted here: this script has the memory
+// headroom (the UI script is the tight one). English prompt,
+// up to nine language names plus Stop on one dialog (twelve
+// buttons is the viewer's cap), minus the public target
+// language, which the room already hears.
+openRDialog(key id)
+{
+    refreshLangs();
+    list codes = [];
+    list names = [];
+    integer i;
+    integer n = llGetListLength(gLangCodes);
+    for (i = 0; i < n && llGetListLength(names) < 9; i++)
+    {
+        string c = llList2String(gLangCodes, i);
+        if (c != gTarget)
+        {
+            codes += [c];
+            names += [llList2String(gLangNames, i)];
+        }
+    }
+    gRDialogCodes = codes;
+    gRDialogNames = names;
+    if (gRDialogHandle) llListenRemove(gRDialogHandle);
+    gRDialogHandle = llListen(RDIALOG_CH, "", id, "");
+    gRDialogAv = id;
+    gRDialogExpire = llGetUnixTime() + 120;
+    llDialog(id, llGetObjectName() + "\n\nPick your language: nearby local chat will be translated to you privately.\nSay /731858 stop anytime to leave.",
+        names + ["Stop"], RDIALOG_CH);
+}
+
+handleRDialog(key id, string msg)
+{
+    if (msg == "Stop")
+    {
+        closeRDialog();
+        unenroll(id);
+        return;
+    }
+    integer ni = llListFindList(gRDialogNames, [msg]);
+    if (ni >= 0)
+    {
+        string code = llList2String(gRDialogCodes, ni);
+        closeRDialog();
+        enroll(id, code);
+        return;
+    }
+    // anything else: let the dialog time out untouched
+}
+
 // ---------- helpers: enrollment command ----------
 
 handleEnroll(key id, string msg)
@@ -586,9 +653,8 @@ handleEnroll(key id, string msg)
         enroll(id, llList2String(gLangCodes, hit));
         return;
     }
-    // the language picker lives in the UI script (touch the box
-    // and pick "My Language"); a bare command just says how
-    llRegionSayTo(id, 0, "Say /731858 <language> to enroll, or touch the box and pick My Language.");
+    // no direct match: open the language picker
+    openRDialog(id);
 }
 
 // ---------- batch pipeline ----------
@@ -793,8 +859,11 @@ default
     {
         if (num == LM_ENROLL)
         {
-            // the UI's language picker handed over the choice
-            if (gChatHandle && str != "") enroll(id, str);
+            // the UI's visitor dialog handed over a toucher:
+            // empty str opens the picker, a code enrolls directly
+            if (!gChatHandle) return;
+            if (str == "") openRDialog(id);
+            else enroll(id, str);
             return;
         }
         if (num == LM_RELOAD)
@@ -836,6 +905,7 @@ default
     timer()
     {
         gTick++;
+        if (gRDialogHandle && llGetUnixTime() > gRDialogExpire) closeRDialog();
         if (gOwnLimited && llGetUnixTime() - gLimitAt > LIMIT_HOLD)
         {
             gOwnLimited = FALSE;
@@ -854,6 +924,11 @@ default
         if (chan == ENROLL_CH)
         {
             handleEnroll(id, msg);
+            return;
+        }
+        if (chan == RDIALOG_CH)
+        {
+            handleRDialog(id, msg);
             return;
         }
         if (chan != 0) return;
