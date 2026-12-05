@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-05
+
+### Added
+- Localized visitor text. Everything a non-owner can be shown, the opt-out dialog and its messages in the UI and the enrollment dialog, confirmations, refusals and pause/resume notices in the reverse listener, now appears in the resident's language: the English source tables are machine-translated by the server once per language (one batched request with the source pinned to English) and cached in protected linkset data (TRKEY.i18n.ui.<code>, TRKEY.i18n.rev.<code>), so the script cost stays flat no matter how many languages the server loads. The cache is stamped with the script version, so a wording change invalidates it, and only a complete, well-formed response is ever cached: a partial or garbled translation can never misalign the strings. The first resident in a given language still sees English while the request is in flight. Language detection is the shared viewer language (llGetAgentLanguage), which is empty for anyone not sharing it with objects, in the first seconds after login, or on older viewers; "en" and unrecognized values are no signal, and English is always the fallback. Status notices go to each listener in the language they enrolled for, with the box name leading untranslated. The viewer's dialog limits are respected: text over 512 bytes and buttons over 24 bytes fall back to their English wording, and dialog responses are matched against both. The core script's change is a version bump only.
+
 ## [0.13.0] - 2026-12-05
 
 ### Added
