@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.0 (beta). The same version is shown at the
+// Version: 0.15.1 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.1";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 
@@ -78,8 +78,8 @@ float   ENROLL_RANGE  = 20.0;   // meters to accept an enrollment
 float   DROP_RANGE    = 25.0;   // sweep drops listeners beyond this (hysteresis)
 integer IDLE_EXPIRE   = 1800;   // seconds unspoken and unserved before expiry
 integer MAX_INFLIGHT  = 2;      // concurrent batch requests
-integer BATCH_CHARS   = 96;    // raw chars per batch: escaped stays under the wire cap
-integer QUEUE_MAX     = 6;      // queued lines: each holds up to 254 chars, 2 bytes each on the heap
+integer BATCH_CHARS   = 64;    // raw chars per batch: escaped stays under the wire cap
+integer QUEUE_MAX     = 4;      // queued lines: each holds up to 254 chars, 2 bytes each on the heap
 integer LIMIT_HOLD    = 60;     // seconds to hold the own-429 latch
 integer SWEEP_TICKS   = 15;     // 1s timer ticks between sweeps
 
@@ -108,18 +108,6 @@ list SEPS = [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"];
 // as the core, including the is/was/in/of overlap exclusion
 // handled in scanWords.
 string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did not no me my we us they them he she there here with for from about like know think get go come back now then so very really hey hi ok yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
-
-// Per-language plain-ASCII hint words: a hit means the line
-// is probably that language, so a listener of that language
-// skips it client-side without spending a request. ja and ru
-// are covered by the CJK/Cyrillic scans instead of words.
-string HINT_ES = " que el la un una es por para pero como esto muy si no me se lo los las mas ya hoy";
-string HINT_FR = " je tu il elle nous vous pas est avec mais le les des une du au et qui";
-string HINT_DE = " ist nicht ich und der das ein eine mit wie auch noch dann sehr wenn du er es den dem";
-string HINT_IT = " che di sono molto bene non con per questo quello anche come sto ciao e la le gli";
-string HINT_PT = " nao uma com voce isso mas como muito bem sim o os um";
-string HINT_NL = " wat niet een maar dat heb je jij zo over voor met ik is zijn";
-string HINT_PL = " nie jest tak ale jak czy tego co dla";
 
 // ---------- state ----------
 key     gOwner;
@@ -161,7 +149,6 @@ integer gCCyr;
 integer gCLetters;
 integer gCVowels;
 integer gWHits;               // unambiguous English marker hits
-integer gWHintAny;            // hint hit of any supported language
 
 // ---------- helpers: wire and text ----------
 
@@ -370,71 +357,34 @@ integer onlyInterjections(list words, integer n)
     return TRUE;
 }
 
-// Marker and hint hits over the parsed words, stored for the
+// Marker hits over the parsed words, stored for the
 // per-language selection below.
 scanWords(list words, integer n)
 {
     gWHits = 0;
-    gWHintAny = FALSE;
-    integer i;
-    for (i = 0; i < n; i++)
-    {
-        string w = llList2String(words, i);
-        if (llStringLength(w) > 0)
-        {
-            if (llSubStringIndex(" " + ENGLISH_MARKERS + " ", " " + w + " ") >= 0 &&
-                llSubStringIndex(" is was in of ", " " + w + " ") < 0)
-                gWHits++;
-            if (!gWHintAny &&
-                (anyHintOf(HINT_ES, words, n) || anyHintOf(HINT_FR, words, n) ||
-                 anyHintOf(HINT_DE, words, n) || anyHintOf(HINT_IT, words, n) ||
-                 anyHintOf(HINT_PT, words, n) || anyHintOf(HINT_NL, words, n) ||
-                 anyHintOf(HINT_PL, words, n)))
-                gWHintAny = TRUE;
-        }
-    }
-}
-
-integer anyHintOf(string hints, list words, integer n)
-{
     integer i;
     for (i = 0; i < n; i++)
     {
         string w = llList2String(words, i);
         if (llStringLength(w) > 0 &&
-            llSubStringIndex(" " + hints + " ", " " + w + " ") >= 0)
-            return TRUE;
+            llSubStringIndex(" " + ENGLISH_MARKERS + " ", " " + w + " ") >= 0 &&
+            llSubStringIndex(" is was in of ", " " + w + " ") < 0)
+            gWHits++;
     }
-    return FALSE;
-}
-
-string hintList(string lang)
-{
-    if (lang == "es") return HINT_ES;
-    if (lang == "fr") return HINT_FR;
-    if (lang == "de") return HINT_DE;
-    if (lang == "it") return HINT_IT;
-    if (lang == "pt") return HINT_PT;
-    if (lang == "nl") return HINT_NL;
-    if (lang == "pl") return HINT_PL;
-    return "";
 }
 
 // Worth translating into this language? Junk already passed.
 // The listener's own language skips client-side (no request
 // spent on words they already read); everything else worth
 // reading goes through and the server's own detection plus
-// the no-op and echo checks drop what the hints missed.
+// the no-op check drop what the markers missed.
 integer selectFor(string lang, list words, integer n)
 {
     if (lang == "en" && gWHits >= 2) return FALSE;
     if (lang == "ja" && gCCJK) return FALSE;
     if (lang == "ru" && gCCyr) return FALSE;
-    string hl = hintList(lang);
-    if (hl != "" && anyHintOf(hl, words, n)) return FALSE;
     if (gCForeign) return TRUE;
     if (gWHits >= 2) return TRUE;
-    if (gWHintAny) return TRUE;
     return FALSE;
 }
 
@@ -472,26 +422,11 @@ list otherLangs(key id)
     return out;
 }
 
-string langListText(list langs)
-{
-    string out = "";
-    integer i;
-    integer n = llGetListLength(langs);
-    for (i = 0; i < n; i++)
-    {
-        if (out != "") out += " and ";
-        out += langName(llList2String(langs, i));
-    }
-    return out;
-}
-
-// Honest refusal when the language budget is full, naming the
-// active languages so the resident knows why.
+// Honest refusal when the language budget is full.
 refuseLangs(key id, list active)
 {
     llRegionSayTo(id, 0, llGetObjectName() + " translates into at most " +
-        (string)MAX_LANGS + " languages at once (server budget); " +
-        langListText(active) + " are active. A personal translation app can help you meanwhile.");
+        (string)MAX_LANGS + " languages at once (server budget); it is full right now. A personal translation app can help you meanwhile.");
 }
 
 unenroll(key id)
@@ -656,7 +591,7 @@ flushDue()
     key req = llHTTPRequest(gServer,
         [P_METHOD, "POST",
          P_MIME, "application/json",
-         P_BODYMAX, 2048], body);
+         P_BODYMAX, 1024], body);
     if (req == NULL_KEY)
     {
         if (DEBUG) llOwnerSay("[reverse debug] request throttled by region");
@@ -676,19 +611,6 @@ deliverElement(string lang, string nm, string orig, string spk, string txt)
     if (llStringTrim(llToLower(txt), STRING_TRIM) ==
         llStringTrim(llToLower(orig), STRING_TRIM))
         return;
-    list iw = llParseString2List(llToLower(orig), SEPS, []);
-    integer iw_n = llGetListLength(iw);
-    if (iw_n > 1)
-    {
-        list ow = llParseString2List(llToLower(txt), SEPS, []);
-        integer hits = 0;
-        integer k;
-        for (k = 0; k < iw_n; k++)
-        {
-            if (llListFindList(ow, [llList2String(iw, k)]) >= 0) hits++;
-        }
-        if (hits * 2 > iw_n) return;
-    }
     integer now = llGetUnixTime();
     integer li;
     integer ln = llGetListLength(gLKey);
