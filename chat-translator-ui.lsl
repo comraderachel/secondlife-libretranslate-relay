@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.14.4 (beta). The same version is shown at runtime
+// Version: 0.15.0 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -24,6 +24,10 @@
 //   round trips; transferring the object wipes them.
 // - Anyone except the owner can touch the box and opt out of
 //   being translated; opt-outs are stored off the script heap.
+//   The same visitor dialog hosts the "My Language" picker
+//   that enrolls the toucher in the reverse listener (the
+//   reverse script is too close to the memory cap to host a
+//   dialog of its own, so the choice rides LM_ENROLL).
 // - The visitor dialog and its messages are localized: the
 //   English wording is machine-translated by the server once
 //   per language and cached in protected linkset data, so the
@@ -31,13 +35,14 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.14.4";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.0";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
 integer BOX_CH  = -731855;   // llTextBox responses
 integer MENU_CH = -731856;   // dialog buttons
 integer OPT_CH  = -731857;   // resident opt-out dialog
+integer LANG_CH = -731860;   // visitor language-picker dialog
 
 // Link message numbers shared with the core script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -48,7 +53,7 @@ integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_TEST    = 731853;  // string = line to run through the pipeline
 integer LM_TESTKEY = 731854;  // run the server/key test request
-integer LM_ENROLL  = 731856;  // reverse listener: key = toucher to enroll
+integer LM_ENROLL  = 731856;  // reverse listener: str = language code, id = resident
 
 // llHTTPRequest parameter ids, defined explicitly so the
 // script compiles even where the built-in constants are
@@ -100,7 +105,9 @@ list UI_SET = [
     "Never Mind",
     "Opted out. Your chat will not be translated or sent to the server.",
     "The device's storage is full; ask the owner to make room.",
-    "Opted back in. Your chat can be translated again."
+    "Opted back in. Your chat can be translated again.",
+    "Pick your language: nearby local chat will be translated to you privately.",
+    "Say /731858 stop anytime to leave."
 ];
 // Indices into UI_SET: one name per string, so a table
 // reference can never be off by one by accident. The buttons
@@ -112,6 +119,8 @@ integer SET_REVNOTE  = 2;
 integer SET_QUESTION = 3;
 integer SET_BTN_STOP = 4;
 integer SET_IM_OFF   = 8;
+integer SET_LANGPICK = 11;   // language-picker prompt
+integer SET_LANGFOOT = 12;   // language-picker footer
 
 // ---------- state ----------
 key     gOwner;
@@ -137,6 +146,12 @@ integer gTgtPage = 0;           // current target-menu page
 key     gI18nReq = NULL_KEY;    // in-flight visitor-text translation
 string  gI18nLang = "";         // its target language
 string  gOptLang = "";           // visitor language of the open opt-out dialog
+integer gLangHandle = 0;         // visitor language-picker listen
+key     gLangAv = NULL_KEY;
+list    gPickCodes = [];         // languages offered in the open picker
+list    gPickNames = [];
+integer gLangPage = 0;
+string  gLangLang = "";          // visitor language of the open picker
 
 // ---------- helpers ----------
 
@@ -498,9 +513,10 @@ handleOptOut(key id, string msg)
     }
     if (which == 2)
     {
-        // hand the toucher to the reverse listener, which opens
-        // its own language dialog on its own channel
-        sendCore(LM_ENROLL, "", id);
+        // open the language picker right here: the reverse
+        // listener is too close to the memory cap to host a
+        // dialog of its own, and this script has the headroom
+        langMenu(id);
         return;
     }
     if (which == 0)
@@ -517,6 +533,130 @@ handleOptOut(key id, string msg)
         llLinksetDataDeleteProtected(OPT_PREFIX + (string)id, STORE_PASS);
         llInstantMessage(id, llList2String(T, SET_IM_OFF + 2));
     }
+}
+
+closeLang()
+{
+    if (gLangHandle) llListenRemove(gLangHandle);
+    gLangHandle = 0;
+    gLangAv = NULL_KEY;
+    gPickCodes = [];
+    gPickNames = [];
+    gLangLang = "";
+}
+
+// The visitor's language picker, hosted here (not in the
+// reverse listener, which runs near the memory cap): paged
+// language names like the owner's target menu, minus the
+// public target language. The prompt is localized to the
+// visitor's shared viewer language; the buttons are language
+// names, the selection itself.
+langMenu(key id)
+{
+    refreshLangs();
+    loadConfig();
+    list codes = [];
+    list names = [];
+    integer i;
+    integer n = llGetListLength(gLangCodes);
+    for (i = 0; i < n; i++)
+    {
+        string c = llList2String(gLangCodes, i);
+        if (c != gTarget)
+        {
+            codes += [c];
+            names += [llList2String(gLangNames, i)];
+        }
+    }
+    gPickCodes = codes;
+    gPickNames = names;
+    string vl = langFor(id);
+    gLangLang = vl;
+    list T = trAll(vl);
+    string nmBtn = llList2String(T, SET_BTN_STOP + 3);
+    if (utf8Bytes(nmBtn) > 24) nmBtn = llList2String(UI_SET, SET_BTN_STOP + 3);
+    integer n2 = llGetListLength(names);
+    list buttons = [];
+    integer pages = 1;
+    string txt = "";
+    if (n2 <= 9)
+    {
+        gLangPage = 0;
+        buttons = names + [nmBtn];
+    }
+    else
+    {
+        pages = (n2 + 8) / 9;    // 9 names + Never Mind + nav = 12 buttons
+        if (gLangPage < 0) gLangPage = 0;
+        if (gLangPage >= pages) gLangPage = pages - 1;
+        integer first = gLangPage * 9;
+        integer last = first + 8;
+        if (last >= n2) last = n2 - 1;
+        for (i = first; i <= last; i++)
+        {
+            string b = llList2String(names, i);
+            if (utf8Bytes(b) > 24) b = llList2String(codes, i);
+            buttons += [b];
+        }
+        buttons += [nmBtn, "Next >", "< Prev"];
+    }
+    txt = llGetObjectName() + "\n\n" + llList2String(T, SET_LANGPICK) +
+        "\n" + llList2String(T, SET_LANGFOOT);
+    if (pages > 1)
+        txt += "\nPage " + (string)(gLangPage + 1) + " of " + (string)pages;
+    // the viewer truncates dialog text at 512 bytes: an
+    // over-long translation falls back to the English prompt
+    if (utf8Bytes(txt) > 500)
+    {
+        txt = llGetObjectName() + "\n\n" + llList2String(UI_SET, SET_LANGPICK) +
+            "\n" + llList2String(UI_SET, SET_LANGFOOT);
+        if (pages > 1)
+            txt += "\nPage " + (string)(gLangPage + 1) + " of " + (string)pages;
+    }
+    if (gLangHandle) llListenRemove(gLangHandle);
+    gLangHandle = llListen(LANG_CH, "", id, "");
+    gLangAv = id;
+    llDialog(id, txt, buttons, LANG_CH);
+    llSetTimerEvent(120.0);
+}
+
+handleLang(key id, string msg)
+{
+    string vl = gLangLang;
+    list T = trAll(vl);
+    if (msg == llList2String(UI_SET, SET_BTN_STOP + 3) ||
+        msg == llList2String(T, SET_BTN_STOP + 3))
+    {
+        closeLang();
+        return;
+    }
+    if (msg == "Next >")
+    {
+        gLangPage++;
+        langMenu(id);
+        return;
+    }
+    if (msg == "< Prev")
+    {
+        gLangPage--;
+        langMenu(id);
+        return;
+    }
+    integer ni = llListFindList(gPickNames, [msg]);
+    if (ni < 0 && msg != "")
+    {
+        // an over-long name may have been replaced by its code
+        ni = llListFindList(gPickCodes, [msg]);
+        if (ni >= 0) msg = llList2String(gPickNames, ni);
+    }
+    if (ni >= 0)
+    {
+        string code = llList2String(gPickCodes, ni);
+        closeLang();
+        sendCore(LM_ENROLL, code, id);
+        return;
+    }
+    // anything else: let the dialog time out untouched
 }
 
 // ---------- menus ----------
@@ -713,6 +853,7 @@ default
             gOptHandle = 0;
             gOptLang = "";
         }
+        if (gLangHandle) closeLang();
     }
 
     listen(integer chan, string name, key id, string msg)
@@ -724,6 +865,13 @@ default
                 llListenRemove(gOptHandle);
                 gOptHandle = 0;
                 handleOptOut(id, msg);
+                return;
+            }
+            if (chan == LANG_CH)
+            {
+                llListenRemove(gLangHandle);
+                gLangHandle = 0;
+                handleLang(id, msg);
             }
             return;                        // all other UI is owner-only
         }
