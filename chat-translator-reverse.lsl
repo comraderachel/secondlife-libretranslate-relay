@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.4 (beta). The same version is shown at the
+// Version: 0.15.5 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.4";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.5";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -756,7 +756,7 @@ handleResponse(key id, integer status, string body)
     integer idx = llListFindList(gReq, [id]);
     if (idx < 0) return;
     string lang = llList2String(gReqLang, idx);
-    list batch = llList2List(gReqBatch, idx);
+    list batch = llList2List(gReqBatch, idx, idx);
     gReq = llDeleteSubList(gReq, idx, idx);
     gReqLang = llDeleteSubList(gReqLang, idx, idx);
     gReqBatch = llDeleteSubList(gReqBatch, idx, idx);
@@ -788,7 +788,7 @@ handleResponse(key id, integer status, string body)
             go = FALSE;
         else
         {
-            list el = llList2List(batch, i);
+            list el = llList2List(batch, i, i);
             deliverElement(lang, llList2String(el, 0), llList2String(el, 1),
                 llList2String(el, 2), txt);
             i++;
