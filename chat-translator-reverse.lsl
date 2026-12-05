@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.5 (beta). The same version is shown at the
+// Version: 0.15.6 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.5";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.6";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -133,7 +133,8 @@ list gQSpk = [];              // speaker key per queued line
 
 list gReq = [];               // in-flight request ids
 list gReqLang = [];
-list gReqBatch = [];          // per request: [[name, text, speaker], ...]
+list gBatch0 = [];            // in-flight slot 0: flat [name, text, speaker] triplets
+list gBatch1 = [];            // in-flight slot 1 (LSL lists cannot contain lists)
 
 list gLangCodes = [];         // server languages (discovered or fallback)
 list gLangNames = [];
@@ -690,7 +691,7 @@ flushDue()
         {
             if (qj != "") qj += ",";
             qj += "\"" + jsonEsc(tx) + "\"";
-            batch += [[llList2String(gQName, i), tx, (string)llList2Key(gQSpk, i)]];
+            batch += [llList2String(gQName, i), tx, (string)llList2Key(gQSpk, i)];
             total += llStringLength(tx);
         }
         else
@@ -721,7 +722,8 @@ flushDue()
     }
     gReq += [req];
     gReqLang += [lang];
-    gReqBatch += [batch];
+    if (llGetListLength(gReq) == 1) gBatch0 = batch;
+    else gBatch1 = batch;
 }
 
 // Delivers one translated element of a batch: drops
@@ -756,10 +758,19 @@ handleResponse(key id, integer status, string body)
     integer idx = llListFindList(gReq, [id]);
     if (idx < 0) return;
     string lang = llList2String(gReqLang, idx);
-    list batch = llList2List(gReqBatch, idx, idx);
+    list batch;
+    if (idx == 0)
+    {
+        batch = gBatch0;
+        gBatch0 = [];
+    }
+    else
+    {
+        batch = gBatch1;
+        gBatch1 = [];
+    }
     gReq = llDeleteSubList(gReq, idx, idx);
     gReqLang = llDeleteSubList(gReqLang, idx, idx);
-    gReqBatch = llDeleteSubList(gReqBatch, idx, idx);
     if (status == 429)
     {
         if (!gOwnLimited)
@@ -777,20 +788,19 @@ handleResponse(key id, integer status, string body)
         return;
     }
     // {"translatedText":["...", ...]}: element order matches
-    // the request's q array, and the batch list carries the
-    // speaker name, original text and speaker key per element
+    // the request's q array, and the flat batch list carries
+    // name, original text and speaker key per element (3 slots each)
     integer i = 0;
     integer go = TRUE;
     while (go)
     {
         string txt = llJsonGetValue(body, ["translatedText", i]);
-        if (txt == JSON_INVALID || txt == JSON_NULL || i >= llGetListLength(batch))
+        if (txt == JSON_INVALID || txt == JSON_NULL || (i + 1) * 3 > llGetListLength(batch))
             go = FALSE;
         else
         {
-            list el = llList2List(batch, i, i);
-            deliverElement(lang, llList2String(el, 0), llList2String(el, 1),
-                llList2String(el, 2), txt);
+            deliverElement(lang, llList2String(batch, i * 3),
+                llList2String(batch, i * 3 + 1), llList2String(batch, i * 3 + 2), txt);
             i++;
         }
     }
