@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.11.0 (beta). The same version is shown at runtime
+// Version: 0.12.0 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -11,11 +11,14 @@
 // server and limits management, and the repository update
 // check. The translation pipeline (channel-0 listen,
 // heuristics, HTTP) lives in the companion chat-translator.lsl
-// in the same prim. Configuration is stored in password-
-// protected linkset data (TRKEY.*), which both scripts read;
-// after any change this script tells the core to reload via
-// link message. The product was split in two because the
-// single script no longer fit the runtime memory budget.
+// in the same prim, and the optional reverse listener
+// (chat-translator-reverse.lsl) serves enrolled residents who
+// want the room's chat in their own language. Configuration is
+// stored in password-protected linkset data (TRKEY.*), which
+// the scripts read; after any change this script tells the
+// core to reload via link message. The product was split in
+// two because the single script no longer fit the runtime
+// memory budget.
 //
 // - Server URL and API key survive script resets and inventory
 //   round trips; transferring the object wipes them.
@@ -23,7 +26,7 @@
 //   being translated; opt-outs are stored off the script heap.
 // ============================================================
 
-string VERSION  = "0.11.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.12.0";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
