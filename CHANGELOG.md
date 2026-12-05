@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-05
+
+### Fixed
+- Group-deed detection. groupOwned() compared the OBJECT_OWNER and OBJECT_GROUP entries from llGetObjectDetails, but those two do not match on a group-deeded object, so a deeded box sailed past the guard in both scripts (0.10.5 field test: the deed ran the owner-change wipe, the box came up "Needs setup" and offered its former owner the visitor opt-out dialog instead of the disabled notice). The test now compares llGetOwner(), which returns the group's key for a deeded object, against OBJECT_GROUP; a deeded box again shows "Deeded: disabled", says "not functional when deeded to a group" and stays inert. The CHANGED_OWNER wipe itself behaved correctly: the stored key, server URL and opt-outs were erased at deed time as designed.
+
 ## [0.10.5] - 2026-12-05
 
 ### Fixed
