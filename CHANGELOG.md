@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-05
+
+### Fixed
+- The 0.14.1 UI script still failed to compile: the string-table index constants (SET_STATE, SET_OPTED, SET_REVNOTE, SET_QUESTION, SET_BTN_STOP, SET_IM_OFF) were referenced but never declared, the first failure point being the state-text lookup in the visitor dialog. They are now declared next to the UI_SET table, matching the reverse listener's already-complete set. Core and reverse changes are a version bump only. A full identifier audit of all three scripts found no other undefined names.
+
 ## [0.14.1] - 2026-12-05
 
 ### Fixed
