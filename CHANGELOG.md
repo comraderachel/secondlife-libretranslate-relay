@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-05
+
+### Added
+- Reverse listener mode, a new third script: chat-translator-reverse.lsl. Residents say "/731858 <language>" within 20 meters (or just "/731858" for a language dialog, "/731858 stop" to leave) and receive nearby local chat translated into their language, delivered privately with llRegionSayTo (the recipient's own chat window: no forced per-message delay, no instant-message throttle, no offline email), prefixed with the speaker's name because delivery order is not guaranteed. Lines pass the same junk gates as the core (vocalizations, elongations, emote noise, interjection-only lines), a listener's own language skips client-side via per-language hint lists plus CJK/Cyrillic scans, and everything else worth reading reaches the listener regardless of source language, with the no-op and majority-echo checks dropping same-language and untranslatable lines. The owner's own chat is deliberately included; opted-out speakers are respected. Requests batch per language (one batched request per language per second, raw-char capped so the escaped body stays under the transport limit), at most two languages and eight listeners at once with an honest refusal naming the active languages, and a 15-second sweep drops listeners who leave the region, drift beyond 25 meters or go 30 minutes without speaking or being served. The script reads the shared linkset configuration and adds none of its own; UI changes are a version bump only.
+- The core broadcasts its rate-limit latch to the linkset (LM_RLIMIT 731855, "1" when a 429 sets it, "0" when a success clears it) so the reverse listener pauses and resumes in step with the shared API budget instead of racing it.
+
 ## [0.11.0] - 2026-12-05
 
 ### Added
