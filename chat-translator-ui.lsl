@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.15.1 (beta). The same version is shown at runtime
+// Version: 0.15.2 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -35,7 +35,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.15.1";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.2";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -146,6 +146,8 @@ integer gTgtPage = 0;           // current target-menu page
 key     gI18nReq = NULL_KEY;    // in-flight visitor-text translation
 string  gI18nLang = "";         // its target language
 string  gOptLang = "";           // visitor language of the open opt-out dialog
+key     gPendOpt = NULL_KEY;     // visitor waiting for the wording translation
+integer gPendAt = 0;              // when that wait started
 integer gLangHandle = 0;         // visitor language-picker listen
 key     gLangAv = NULL_KEY;
 list    gPickCodes = [];         // languages offered in the open picker
@@ -313,6 +315,65 @@ integer utf8Bytes(string s)
     return b;
 }
 
+// Rebuilds the server's Latin-1 re-encoding of UTF-8, same as
+// the core: translated text arrives mangled otherwise.
+string repairMojibake(string s)
+{
+    integer len = llStringLength(s);
+    integer i;
+    integer hi = -1;
+    for (i = 0; i < len && hi < 0; i++)
+    {
+        if (llOrd(s, i) >= 0x80) hi = i;
+    }
+    if (hi < 0) return s;
+    string out = "";
+    i = 0;
+    while (i < len)
+    {
+        integer c = llOrd(s, i);
+        integer nb = 0;
+        integer cp = 0;
+        if (c >= 0xC2 && c <= 0xDF) { nb = 1; cp = c - 0xC0; }
+        else if (c >= 0xE0 && c <= 0xEF) { nb = 2; cp = c - 0xE0; }
+        else if (c >= 0xF0 && c <= 0xF4) { nb = 3; cp = c - 0xF0; }
+        integer used = 0;
+        if (nb > 0)
+        {
+            integer ok = TRUE;
+            integer j;
+            for (j = 1; j <= nb; j++)
+            {
+                if (i + j >= len) ok = FALSE;
+                else
+                {
+                    integer d = llOrd(s, i + j);
+                    if (d < 0x80 || d > 0xBF) ok = FALSE;
+                    cp = (cp << 6) | (d & 0x3F);
+                }
+            }
+            if (ok)
+            {
+                if (cp <= 0xFFFF) out += llChar(cp);
+                else
+                {
+                    cp -= 0x10000;
+                    out += llChar(0xD800 + (cp >> 10)) +
+                        llChar(0xDC00 + (cp & 0x3FF));
+                }
+                used = nb + 1;
+            }
+        }
+        if (used == 0)
+        {
+            out += llGetSubString(s, i, i);
+            used = 1;
+        }
+        i += used;
+    }
+    return out;
+}
+
 // TRUE when a version-current, complete translation of UI_SET
 // is cached for this language.
 integer i18nCached(string code)
@@ -469,6 +530,16 @@ askOptOut(key id)
 {
     integer opted = optedOut(id);
     string vl = langFor(id);
+    // first visitor in a language: the wording translation is
+    // still in flight, so hold the dialog a few seconds and show
+    // it localized instead of flashing English first
+    if (vl != "" && !i18nCached(vl) && gI18nReq != NULL_KEY)
+    {
+        gPendOpt = id;
+        gPendAt = llGetUnixTime();
+        llSetTimerEvent(10.0);
+        return;
+    }
     gOptLang = vl;
     list T = trAll(vl);
     // the reverse listener (when installed and active) offers
@@ -494,6 +565,16 @@ askOptOut(key id)
     gOptHandle = llListen(OPT_CH, "", id, "");
     llDialog(id, text, buttons, OPT_CH);
     llSetTimerEvent(120.0);
+}
+
+// Shows the dialog held back while a visitor's wording
+// translation was in flight.
+flushPending()
+{
+    if (gPendOpt == NULL_KEY) return;
+    key p = gPendOpt;
+    gPendOpt = NULL_KEY;
+    askOptOut(p);
 }
 
 handleOptOut(key id, string msg)
@@ -820,6 +901,8 @@ default
             gOptLang = "";
         }
         if (gLangHandle) closeLang();
+        if (gPendOpt != NULL_KEY && llGetUnixTime() - gPendAt > 8)
+            flushPending();
     }
 
     listen(integer chan, string name, key id, string msg)
@@ -1002,24 +1085,27 @@ default
             string code = gI18nLang;
             gI18nReq = NULL_KEY;
             gI18nLang = "";
-            if (status != 200) return;
-            list parts = [VERSION];
-            integer i = 0;
-            integer go = TRUE;
-            while (go)
+            if (status == 200)
             {
-                string txt = llJsonGetValue(body, ["translatedText", i]);
-                if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
-                    go = FALSE;
-                else
+                list parts = [VERSION];
+                integer i = 0;
+                integer go = TRUE;
+                while (go)
                 {
-                    parts += txt;
-                    i++;
+                    string txt = llJsonGetValue(body, ["translatedText", i]);
+                    if (txt == JSON_INVALID || txt == JSON_NULL || txt == "")
+                        go = FALSE;
+                    else
+                    {
+                        parts += repairMojibake(txt);
+                        i++;
+                    }
                 }
+                if (llGetListLength(parts) == llGetListLength(UI_SET) + 1)
+                    llLinksetDataWriteProtected(STORE_I18N + code,
+                        llDumpList2String(parts, "\n"), STORE_PASS);
             }
-            if (llGetListLength(parts) == llGetListLength(UI_SET) + 1)
-                llLinksetDataWriteProtected(STORE_I18N + code,
-                    llDumpList2String(parts, "\n"), STORE_PASS);
+            flushPending();
             return;
         }
         if (id == gVerReq)
