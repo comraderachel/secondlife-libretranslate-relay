@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.15.8 (beta). The same version is shown at runtime
+// Version: 0.15.9 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -34,7 +34,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.15.8";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.9";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -124,6 +124,8 @@ integer gOn = TRUE;
 integer gDebug = FALSE;      // mirrors the core's debug flag
 integer gPace = 2;            // seconds between requests, ~30/min
 integer gQueue = 3;           // max in-flight requests
+integer gTgtPage = 0;         // target menu page (paged again for big servers)
+integer gPgPages = 1;         // page count from the last pageSlice() call
 integer gBoxHandle = 0;
 integer gMenuHandle = 0;
 integer gOptHandle = 0;
@@ -633,21 +635,49 @@ mainMenu()
         ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Update", "Clear Key", "Help"], MENU_CH);
 }
 
+// Universal dialog pager (the reverse script carries an identical
+// copy; separate LSL scripts cannot share code). Ten items plus the
+// fixed control fit one dialog; any longer list pages at nine items,
+// leaving a slot each for Prev, Next and the fixed control, inside
+// the viewer's twelve-button cap. pageSlice returns the item slice
+// for page pg (clamped) and leaves the page count in gPgPages;
+// pageNav turns that into the arrow buttons.
+list pageSlice(list items, integer pg)
+{
+    integer n = llGetListLength(items);
+    integer per = 10;
+    gPgPages = 1;
+    if (n > 10)
+    {
+        per = 9;
+        gPgPages = (n + 8) / 9;
+    }
+    if (pg < 0) pg = 0;
+    if (pg >= gPgPages) pg = gPgPages - 1;
+    integer end = pg * per + per - 1;
+    if (end > n - 1) end = n - 1;
+    return llList2List(items, pg * per, end);
+}
+
+// Arrow buttons for the page pageSlice just built.
+list pageNav(integer pg)
+{
+    list out = [];
+    if (pg > 0) out += ["< Prev"];
+    if (pg < gPgPages - 1) out += ["Next >"];
+    return out;
+}
+
 targetMenu()
 {
     menuListen();
     refreshLangs();
-    integer n = llGetListLength(gLangCodes);
-    list buttons = [];
-    string txt = "Translate incoming chat into which language?";
-    // up to ten languages plus Back fit one dialog (twelve
-    // buttons is the viewer's hard cap); longer lists are
-    // truncated, not paged, to keep this script small
-    integer i;
-    for (i = 0; i < n && i < 10; i++)
-        buttons += [llList2String(gLangNames, i)];
-    buttons += ["Back"];
-    llDialog(gOwner, txt, buttons, MENU_CH);
+    // paged again: ten languages plus Back fit one dialog; longer
+    // server lists page at nine plus the arrows, so no language
+    // is unreachable (the 0.15.3 cut truncated at ten)
+    list items = pageSlice(gLangNames, gTgtPage);
+    llDialog(gOwner, "Translate incoming chat into which language?",
+        items + pageNav(gTgtPage) + ["Back"], MENU_CH);
 }
 
 limitsMenu()
@@ -851,6 +881,19 @@ default
         {
             if (msg == "Target")
             {
+                gTgtPage = 0;
+                targetMenu();
+                return;
+            }
+            if (msg == "Next >")
+            {
+                gTgtPage++;
+                targetMenu();
+                return;
+            }
+            if (msg == "< Prev")
+            {
+                gTgtPage--;
                 targetMenu();
                 return;
             }
