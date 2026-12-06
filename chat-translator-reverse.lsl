@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.8 (beta). The same version is shown at the
+// Version: 0.15.9 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.8";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.9";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -146,6 +146,8 @@ key     gRDialogAv = NULL_KEY;
 list    gRDialogCodes = [];   // languages offered in the open picker
 list    gRDialogNames = [];
 integer gRDialogExpire = 0;
+integer gRDialogPage = 0;    // current picker page
+integer gPgPages = 1;       // page count from the last pageSlice() call
 integer gTick = 0;
 
 // per-line scan results (set by scanChars/scanWords, consumed
@@ -573,13 +575,44 @@ closeRDialog()
     gRDialogAv = NULL_KEY;
     gRDialogCodes = [];
     gRDialogNames = [];
+    gRDialogPage = 0;
 }
 
 // The language picker, hosted here: this script has the memory
 // headroom (the UI script is the tight one). English prompt,
-// up to nine language names plus Stop on one dialog (twelve
+// paged with the shared pager: ten language names plus Stop on
+// one dialog, nine plus Prev/Next on longer lists (twelve
 // buttons is the viewer's cap), minus the public target
 // language, which the room already hears.
+// Universal dialog pager (identical to the UI script's copy;
+// separate LSL scripts cannot share code). Ten items plus the
+// fixed control fit one dialog; longer lists page at nine plus
+// the arrows, inside the viewer's twelve-button cap.
+list pageSlice(list items, integer pg)
+{
+    integer n = llGetListLength(items);
+    integer per = 10;
+    gPgPages = 1;
+    if (n > 10)
+    {
+        per = 9;
+        gPgPages = (n + 8) / 9;
+    }
+    if (pg < 0) pg = 0;
+    if (pg >= gPgPages) pg = gPgPages - 1;
+    integer end = pg * per + per - 1;
+    if (end > n - 1) end = n - 1;
+    return llList2List(items, pg * per, end);
+}
+
+list pageNav(integer pg)
+{
+    list out = [];
+    if (pg > 0) out += ["< Prev"];
+    if (pg < gPgPages - 1) out += ["Next >"];
+    return out;
+}
+
 openRDialog(key id)
 {
     refreshLangs();
@@ -587,7 +620,7 @@ openRDialog(key id)
     list names = [];
     integer i;
     integer n = llGetListLength(gLangCodes);
-    for (i = 0; i < n && llGetListLength(names) < 9; i++)
+    for (i = 0; i < n; i++)
     {
         string c = llList2String(gLangCodes, i);
         if (c != gTarget)
@@ -596,14 +629,21 @@ openRDialog(key id)
             names += [llList2String(gLangNames, i)];
         }
     }
-    gRDialogCodes = codes;
-    gRDialogNames = names;
+    gRDialogCodes = codes;    // full offered list: the response
+    gRDialogNames = names;   // match and the pager slice from it
     if (gRDialogHandle) llListenRemove(gRDialogHandle);
     gRDialogHandle = llListen(RDIALOG_CH, "", id, "");
     gRDialogAv = id;
     gRDialogExpire = llGetUnixTime() + 120;
-    llDialog(id, llGetObjectName() + "\n\nPick your language: nearby local chat will be translated to you privately.\nSay /731858 stop anytime to leave.",
-        names + ["Stop"], RDIALOG_CH);
+    dialogPage();
+}
+
+// Draws the current picker page; listener and expiry are set up.
+dialogPage()
+{
+    list items = pageSlice(gRDialogNames, gRDialogPage);
+    llDialog(gRDialogAv, llGetObjectName() + "\n\nPick your language: nearby local chat will be translated to you privately.\nSay /731858 stop anytime to leave.",
+        items + pageNav(gRDialogPage) + ["Stop"], RDIALOG_CH);
 }
 
 handleRDialog(key id, string msg)
@@ -612,6 +652,16 @@ handleRDialog(key id, string msg)
     {
         closeRDialog();
         unenroll(id);
+        return;
+    }
+    if (msg == "Next >" || msg == "< Prev")
+    {
+        if (msg == "Next >") gRDialogPage++;
+        else gRDialogPage--;
+        if (gRDialogPage < 0) gRDialogPage = 0;
+        if (gRDialogPage >= gPgPages) gRDialogPage = gPgPages - 1;
+        gRDialogExpire = llGetUnixTime() + 120;
+        dialogPage();
         return;
     }
     integer ni = llListFindList(gRDialogNames, [msg]);
