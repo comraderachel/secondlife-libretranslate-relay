@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.15.7 (beta). The same version is shown at runtime
+// Version: 0.15.8 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -36,7 +36,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.15.7";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.8";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -344,8 +344,13 @@ integer needsTranslation(string msg, key id)
                 vowels = TRUE;
         }
     }
-    if (letters < 3) return 0;        // ":O", "xD", lone letters, pure emoji
-    if (!vowels) return 0;            // emote noise: pffft, brrr, thx
+    // ":O", "xD", lone letters, pure emoji. The letter and vowel
+    // minimums are ASCII junk tests: letter-like non-ASCII (Cyrillic,
+    // CJK, accented) sets foreign, and a foreign-script line is never
+    // junk, so the minimums stand down when foreign is set (a pure
+    // Cyrillic sentence has zero ASCII letters but is real text).
+    if (letters < 3 && !foreign) return 0;
+    if (!vowels && !foreign) return 0;  // ASCII emote noise: pffft, brrr
 
     list words = llParseString2List(msg, SEPS, []);
     integer n = llGetListLength(words);
