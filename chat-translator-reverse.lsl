@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.7 (beta). The same version is shown at the
+// Version: 0.15.8 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.7";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.8";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -973,8 +973,12 @@ default
         string low = llStringTrim(llToLower(line), STRING_TRIM);
         if (llStringLength(low) < 2) return;
         scanChars(low);
-        if (gCLetters < 3) return;        // ":O", "xD", lone letters, pure emoji
-        if (!gCVowels) return;            // emote noise: pffft, brrr, thx
+        // ":O", "xD", lone letters, pure emoji. The letter and vowel
+        // minimums are ASCII junk tests and stand down when the line
+        // carries a foreign script (a pure Cyrillic sentence has zero
+        // ASCII letters but is real text).
+        if (gCLetters < 3 && !gCForeign) return;
+        if (!gCVowels && !gCForeign) return;  // ASCII emote noise: pffft, brrr
         list words = llParseString2List(low, SEPS, []);
         integer n = llGetListLength(words);
         if (n < 1) return;
