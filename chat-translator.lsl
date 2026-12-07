@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.15.9 (beta). The same version is shown at runtime
+// Version: 0.15.10 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -36,7 +36,7 @@
 //   shows no text at all.
 // ============================================================
 
-string VERSION  = "0.15.9";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.10";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the UI script, namespaced
 // into the product's channel range so unrelated scripts in
@@ -115,7 +115,7 @@ key     gLangReq = NULL_KEY;  // in-flight /languages discovery request
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
-string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did dont cant wont should would could not no me my mine our ours we us they them he she his her hers there here with for from about just like love know think get got go going goes come came back now then than so very really oh hey hi ok okay yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk okie lul lulz lel lawl";
+string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did dont cant wont should would could not no me my mine our ours we us they them he she his her hers there here with for from about just like love want know think get got go going goes come came back now then than so very really oh hey hi ok okay yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk okie lul lulz lel lawl";
 
 // Universal reply and courtesy words ("si", "oui", "gracias"):
 // always sent to the server even though lone words face the
