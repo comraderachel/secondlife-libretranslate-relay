@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.9 (beta). The same version is shown at the
+// Version: 0.15.10 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.9";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.10";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -108,7 +108,7 @@ list SEPS = [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"];
 // line is probably English and worth translating. Same list
 // as the core, including the is/was/in/of overlap exclusion
 // handled in scanWords.
-string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did not no me my we us they them he she there here with for from about like know think get go come back now then so very really hey hi ok yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
+string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did not no me my we us they them he she there here with for from about like want know think get go come back now then so very really hey hi ok yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
 
 // ---------- state ----------
 key     gOwner;
