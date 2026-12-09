@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.12 (beta). The same version is shown at the
+// Version: 0.15.13 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.12";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.13";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -80,7 +80,7 @@ float   DROP_RANGE    = 25.0;   // sweep drops listeners beyond this (hysteresis
 integer IDLE_EXPIRE   = 1800;   // seconds unspoken and unserved before expiry
 integer MAX_INFLIGHT  = 2;      // concurrent batch requests
 integer BATCH_CHARS   = 192;    // raw chars per batch: escaped stays under the wire cap
-integer QUEUE_MAX     = 4;      // queued lines: each holds up to 254 chars, 2 bytes each on the heap
+integer QUEUE_MAX     = 3;      // queued lines: each holds up to 254 chars, 2 bytes each on the heap (3 since 0.15.13: first 0.15.12 field reading was 4,388 free, under the 5KB floor; 4 left too little burst margin)
 integer LIMIT_HOLD    = 60;     // seconds to hold the own-429 latch
 integer SWEEP_TICKS   = 15;     // 1s timer ticks between sweeps
 
