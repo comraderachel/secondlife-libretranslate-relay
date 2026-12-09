@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.11 (beta). The same version is shown at the
+// Version: 0.15.12 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.11";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.12";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -105,13 +105,13 @@ string INTERJECTIONS = " lol lul lmao brb afk omg rawr meow oof thx ty np gg wb"
 list SEPS = [" ", ",", ".", "!", "?", ";", ":", "'", "\"", "-", "(", ")", "*"];
 
 // English content markers: two unambiguous hits means the
-// line is probably English and worth translating. Same list
-// as the core, including the is/was/in/of overlap exclusion
-// handled in scanWords.
+// line is probably English and worth translating. Close
+// subset of the core's list, trimmed to keep this script's
+// heap small; the is/was/in/of overlap exclusion is handled
+// in scanWords.
 string ENGLISH_MARKERS = " the a an i you your it its is are was were am been this that these those what when where who how why have has had do does did not no me my we us they them he she there here with for from about like want know think get go come back now then so very really hey hi ok yeah and but or if at in on of to by as up out down over under again please thanks thank sorry hello bye lol brb afk";
 
 // ---------- state ----------
-key     gOwner;
 string  gKey = "";            // LibreTranslate API key, "" = keyless
 string  gServer = "";         // translate endpoint URL, "" = not set
 string  gTarget = "en";       // the core's public target language
@@ -135,12 +135,13 @@ list gReq = [];               // in-flight request ids
 list gReqLang = [];
 list gBatch0 = [];            // in-flight slot 0: flat [name, text, speaker] triplets
 list gBatch1 = [];            // in-flight slot 1 (LSL lists cannot contain lists)
+key  gBatch0Req = NULL_KEY;   // the request id that owns slot 0: batches are
+key  gBatch1Req = NULL_KEY;   // keyed to their request, never to queue position
 
 list gLangCodes = [];         // server languages (discovered or fallback)
 list gLangNames = [];
 
-integer gChatHandle = 0;      // channel-0 listen
-integer gEnrollHandle = 0;    // enrollment command listen
+integer gChatHandle = 0;      // channel-0 listen (set once configured)
 integer gRDialogHandle = 0;   // language-picker dialog listen
 key     gRDialogAv = NULL_KEY;
 list    gRDialogCodes = [];   // languages offered in the open picker
@@ -337,7 +338,7 @@ activate()
     string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
     if (done != "1") return;
     gChatHandle = llListen(0, "", NULL_KEY, "");
-    gEnrollHandle = llListen(ENROLL_CH, "", NULL_KEY, "");
+    llListen(ENROLL_CH, "", NULL_KEY, "");   // enrollment listen: lives until reset
     llSetTimerEvent(1.0);
     llLinksetDataWriteProtected(STORE_REV, "1", STORE_PASS);
 }
@@ -490,7 +491,7 @@ list otherLangs(key id)
 }
 
 // Honest refusal when the language budget is full.
-refuseLangs(key id, list active)
+refuseLangs(key id)
 {
     llRegionSayTo(id, 0, llGetObjectName() + " translates into at most " +
         (string)MAX_LANGS + " languages at once (server budget); it is full right now. A personal translation app can help you meanwhile.");
@@ -534,7 +535,7 @@ enroll(key id, string code)
         if (llListFindList(others, [code]) < 0 &&
             llGetListLength(others) >= MAX_LANGS)
         {
-            refuseLangs(id, others);
+            refuseLangs(id);
             return;
         }
         gLLang = llListReplaceList(gLLang, [code], si, si);
@@ -552,7 +553,7 @@ enroll(key id, string code)
     list all = otherLangs(NULL_KEY);
     if (llListFindList(all, [code]) < 0 && llGetListLength(all) >= MAX_LANGS)
     {
-        refuseLangs(id, all);
+        refuseLangs(id);
         return;
     }
     string nm = llGetDisplayName(id);
@@ -772,8 +773,20 @@ flushDue()
     }
     gReq += [req];
     gReqLang += [lang];
-    if (llGetListLength(gReq) == 1) gBatch0 = batch;
-    else gBatch1 = batch;
+    // the slot a batch lands in must be keyed to this request id:
+    // queue position shifts when an earlier response deletes its
+    // entry, and picking the batch by position on the response
+    // side then hands the second batch's text to the wrong slot
+    if (gBatch0Req == NULL_KEY)
+    {
+        gBatch0 = batch;
+        gBatch0Req = req;
+    }
+    else
+    {
+        gBatch1 = batch;
+        gBatch1Req = req;
+    }
 }
 
 // Delivers one translated element of a batch: drops
@@ -809,15 +822,21 @@ handleResponse(key id, integer status, string body)
     if (idx < 0) return;
     string lang = llList2String(gReqLang, idx);
     list batch;
-    if (idx == 0)
+    // match the batch by the request that carried it, never by
+    // queue position: once an earlier response deletes its entry
+    // the remaining request slides to the front, and a positional
+    // match then reads the emptied slot and drops the whole batch
+    if (id == gBatch0Req)
     {
         batch = gBatch0;
         gBatch0 = [];
+        gBatch0Req = NULL_KEY;
     }
     else
     {
         batch = gBatch1;
         gBatch1 = [];
+        gBatch1Req = NULL_KEY;
     }
     gReq = llDeleteSubList(gReq, idx, idx);
     gReqLang = llDeleteSubList(gReqLang, idx, idx);
@@ -892,7 +911,6 @@ default
 {
     state_entry()
     {
-        gOwner = llGetOwner();
         if (groupOwned()) return;      // inert when deeded, like the others
         loadConfig();
         activate();
