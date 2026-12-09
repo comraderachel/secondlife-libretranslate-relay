@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 0.15.13 (beta). The same version is shown at runtime
+// Version: 0.15.14 (beta). The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -34,7 +34,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "0.15.13";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.15.14";   // beta until field-verified; 1.0.0 = first stable
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -96,8 +96,8 @@ list UI_SET = [
     "You are opted out: your chat is never translated or sent to the server.",
     " Or receive the chat translated into your own language.",
     "What would you like to do?",
-    "Stop Translating Me",
-    "Translate Me",
+    "Ignore My Chat",
+    "Listen To My Chat",
     "My Language",
     "Never Mind",
     "Opted out. Your chat will not be translated or sent to the server.",
@@ -105,9 +105,13 @@ list UI_SET = [
     "Opted back in. Your chat can be translated again."
 ];
 // Indices into UI_SET: one name per string, so a table
-// reference can never be off by one by accident. The buttons
-// run 4..7 and must stay contiguous (askOptOut builds the
-// button order from SET_BTN_STOP onward).
+// reference can never be off by one by accident. Entries 4
+// and 5 are the two faces of one toggle button: the dialog
+// shows Ignore My Chat (4) while the toucher's chat is being
+// sent to the server and Listen To My Chat (5) once opted
+// out. The buttons run 4..7 and must stay contiguous
+// (askOptOut builds the button order from SET_BTN_STOP
+// onward).
 integer SET_STATE    = 0;
 integer SET_OPTED    = 1;
 integer SET_REVNOTE  = 2;
@@ -531,10 +535,17 @@ askOptOut(key id)
     }
     gOptLang = vl;
     list T = trAll(vl);
+    // one state-reflecting toggle button: Ignore My Chat while
+    // the toucher's chat is being sent to the server, Listen
+    // To My Chat once opted out (the wording is about privacy,
+    // not just translation: an English speaker may want
+    // nothing to leave for a server too)
+    list canon;
+    if (opted) canon = [SET_BTN_STOP + 1];
+    else canon = [SET_BTN_STOP];
     // the reverse listener (when installed and active) offers
-    // touch enrollment alongside the opt-out, so nobody has to
+    // touch enrollment alongside the toggle, so nobody has to
     // know the /731858 command to find it
-    list canon = [SET_BTN_STOP, SET_BTN_STOP + 1];
     if (reverseActive()) canon += [SET_BTN_STOP + 2];
     canon += [SET_BTN_STOP + 3];
     // the viewer caps buttons at 24 bytes: an over-long
