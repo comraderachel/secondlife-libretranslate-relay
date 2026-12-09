@@ -19,10 +19,10 @@ This device must be owned by an avatar. If it is deeded to a
 group it says so in local chat once and stays silent; take it
 back into personal ownership to use it.
 
-Anyone can touch the device and choose Stop Translating Me.
+Anyone can touch the device and choose Ignore My Chat.
 Opted-out chat is never translated and never sent to the
-translation server. Touch again and choose Translate Me to
-return. Opt-outs are kept on the device and survive restarts.
+translation server. Touch again and choose Listen To My Chat
+to return. Opt-outs are kept on the device and survive restarts.
 
 If your viewer shares your language with objects, the dialog
 and its messages appear in your language: the device
