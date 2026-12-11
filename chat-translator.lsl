@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.15.14 (beta). The same version is shown at runtime
+// Version: 0.16.0 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -32,22 +32,25 @@
 //   turns out to already be in the target language, the result
 //   is dropped instead of displayed.
 // - Floating text reports problems (no response, server error,
-//   rejected key, rate limit, needs setup); a healthy box
-//   shows no text at all.
+//   rejected key, rate limit, needs setup) and replaces the
+//   touch hint while a problem lasts; a healthy box shows the
+//   hint ("Touch for translation options", plus the same line
+//   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "0.15.14";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.16.0";   // beta until field-verified; 1.0.0 = first stable
 
-// Link message numbers shared with the UI script, namespaced
-// into the product's channel range so unrelated scripts in
-// the linkset can ignore them. The UI script sends; this core
-// receives.
+// Link message numbers shared with the other scripts,
+// namespaced into the product's channel range so unrelated
+// scripts in the linkset can ignore them. The UI and reverse
+// scripts send; this core receives.
 integer LM_RELOAD  = 731850;  // re-read stored configuration
 integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_TEST    = 731853;  // string = line to run through the pipeline
 integer LM_TESTKEY = 731854;  // run the server/key test request
 integer LM_RLIMIT  = 731855;  // rate-limit latch broadcast: "1" set, "0" clear
+integer LM_RSTATUS = 731857;  // reverse listener health: str = problem, "" = healthy
 
 // Translations whose detected-language confidence is below
 // this (percent) are dropped on the public channel. Post-fix
@@ -102,7 +105,14 @@ integer gQueue = 3;           // max in-flight requests
 key     gTestReq = NULL_KEY;
 integer gLastSend = 0;       // unix time of last outgoing request
 integer gRateLimited = FALSE; // latch so the public rate-limit notice is said once
-string  gStatus = "";        // floating status text currently shown, "" = none
+string  gStatus = "";        // floating text currently shown, "" = none
+string  gCoreErr = "";       // own last HTTP problem, "" = healthy
+vector  gCoreCol = <1.0, 0.15, 0.15>;  // its display color
+string  gRevErr = "";        // reverse listener's reported problem, "" = healthy
+list    gHintLangs = [];     // distinct nearby viewer languages with a hint line (max 2)
+list    gSpkKey = [];        // per-speaker viewer-language cache (bounded)
+list    gSpkLang = [];
+integer SPK_CACHE = 12;
 list    gReq = [];           // in-flight HTTP request ids
 list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
@@ -475,13 +485,38 @@ integer needsTranslation(string msg, key id)
 
 // ---------- status ----------
 
-// Floating status line. A healthy box shows no text at all;
-// when something is wrong (server unreachable, key rejected,
-// rate limited, needs setup) the box says so in floating text,
-// so the owner and anyone nearby can see it is not silently
-// ignoring chat. The line clears itself on the next successful
-// request. llSetText is a prim property that survives script
-// resets, so state_entry clears stale text explicitly.
+// Touch-hint translations, hardcoded (not machine-translated:
+// a sign should be right). One line per detected nearby viewer
+// language, English first. Flat strided list, codes at even
+// indexes.
+list HINTS = [
+    "es", "Toca para opciones de traducción",
+    "fr", "Touchez pour les options de traduction",
+    "de", "Tippen für Übersetzungsoptionen",
+    "pt", "Toque para opções de tradução",
+    "it", "Tocca per le opzioni di traduzione",
+    "ru", "Коснитесь, чтобы выбрать перевод",
+    "nl", "Tik voor vertaalopties",
+    "pl", "Dotknij, aby wybrać tłumaczenie",
+    "ja", "タッチして翻訳設定を開く"
+];
+
+string hintText(string code)
+{
+    integer i = llListFindList(HINTS, [code]);
+    if (i < 0) return "";
+    return llList2String(HINTS, i + 1);
+}
+
+// Floating text. A healthy box shows the touch hint
+// ("Touch for translation options", plus one translated line
+// per nearby viewer language the listen has seen); a problem
+// (server unreachable, key rejected, rate limited, reverse
+// listener down) replaces the hint until the next success. The
+// hint invites exactly what a working box can deliver, so it
+// never shows while something is wrong. llSetText is a prim
+// property that survives script resets, so state_entry renders
+// fresh text explicitly.
 showStatus(string msg, vector color)
 {
     if (msg == gStatus) return;      // avoid redundant updates
@@ -489,39 +524,103 @@ showStatus(string msg, vector color)
     llSetText(msg, color, 1.0);
 }
 
-clearStatus()
+// Builds the line for the current state: an error wins over the
+// hint; a healthy box shows the hint plus up to two translated
+// lines, low-alpha so it reads as ambient signage (one call
+// colors the whole text at once).
+renderStatus()
 {
-    gStatus = "";
-    llSetText("", ZERO_VECTOR, 0.0);
+    if (gCoreErr != "")
+    {
+        showStatus(gCoreErr, gCoreCol);
+        return;
+    }
+    if (gRevErr != "")
+    {
+        showStatus("Reverse: " + gRevErr, <1.0, 0.4, 0.0>);
+        return;
+    }
+    string t = "Touch for translation options";
+    integer n = llGetListLength(gHintLangs);
+    integer i;
+    for (i = 0; i < n; i++)
+    {
+        t += "\n" + hintText(llList2String(gHintLangs, i));
+    }
+    if (t == gStatus) return;
+    gStatus = t;
+    llSetText(t, <1.0, 1.0, 1.0>, 0.55);
 }
 
 // One place that maps an HTTP status to the floating line:
-// 200 clears it, anything else shows the matching problem.
-// 499 is the viewer's own timeout, i.e. the server never
-// answered at all.
+// 200 restores the hint, anything else replaces it with the
+// matching problem. 499 is the viewer's own timeout, i.e. the
+// server never answered at all.
 flagStatus(integer status)
 {
     if (status == 200)
     {
-        clearStatus();
+        gCoreErr = "";
+        renderStatus();
         return;
     }
     if (status == 429)
     {
-        showStatus("Rate limited", <1.0, 0.4, 0.0>);
-        return;
+        gCoreErr = "Rate limited";
+        gCoreCol = <1.0, 0.4, 0.0>;
     }
-    if (status == 401 || status == 403)
+    else if (status == 401 || status == 403)
     {
-        showStatus("API key rejected", <1.0, 0.15, 0.15>);
-        return;
+        gCoreErr = "API key rejected";
+        gCoreCol = <1.0, 0.15, 0.15>;
     }
-    if (status == 499 || status == 0)
+    else if (status == 499 || status == 0)
     {
-        showStatus("No response", <1.0, 0.15, 0.15>);
-        return;
+        gCoreErr = "No response";
+        gCoreCol = <1.0, 0.15, 0.15>;
     }
-    showStatus("Server error " + (string)status, <1.0, 0.15, 0.15>);
+    else
+    {
+        gCoreErr = "Server error " + (string)status;
+        gCoreCol = <1.0, 0.15, 0.15>;
+    }
+    renderStatus();
+}
+
+// Learns the hint languages: a nearby speaker's viewer language
+// earns a translated hint line, checked once per speaker through
+// a bounded cache (no sensor, no timer; the channel-0 listen is
+// already 20m of proximity). English needs no extra line and
+// unsupported languages are ignored.
+noteSpeakerLang(key id)
+{
+    integer i = llListFindList(gSpkKey, [id]);
+    string vl;
+    if (i >= 0)
+    {
+        vl = llList2String(gSpkLang, i);
+    }
+    else
+    {
+        vl = llGetAgentLanguage(id);
+        if (vl == "") vl = "none";
+        gSpkKey += [id];
+        gSpkLang += [vl];
+        if (llGetListLength(gSpkKey) > SPK_CACHE)
+        {
+            gSpkKey = llDeleteSubList(gSpkKey, 0, 0);
+            gSpkLang = llDeleteSubList(gSpkLang, 0, 0);
+        }
+    }
+    if (vl == "none") return;
+    vl = llGetSubString(vl, 0, 1);
+    if (vl == "en") return;                         // "en-us" too
+    if (llListFindList(gHintLangs, [vl]) >= 0) return;
+    if (hintText(vl) == "") return;                // no line for it
+    if (llListFindList(serverLangs(), [vl]) < 0) return;
+    if (llGetListLength(gHintLangs) >= 2) return;  // keep it short
+    gHintLangs += [vl];
+    renderStatus();
 }
 
 // ---------- configuration ----------
@@ -889,7 +988,7 @@ default
             showStatus("Needs setup", <1.0, 1.0, 0.0>);
             return;
         }
-        clearStatus();      // llSetText survives script resets
+        renderStatus();     // llSetText survives script resets
         fetchLanguages();   // refresh TRKEY.langs once per startup
         llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
     }
@@ -964,7 +1063,16 @@ default
             runTest(str);
             return;
         }
-        if (num == LM_TESTKEY) testKey();
+        if (num == LM_TESTKEY)
+        {
+            testKey();
+            return;
+        }
+        if (num == LM_RSTATUS)
+        {
+            gRevErr = str;
+            renderStatus();
+        }
     }
 
     listen(integer chan, string name, key id, string msg)
@@ -974,6 +1082,7 @@ default
         if (!gOn || gServer == "") return;          // paused or unconfigured
         if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
         if (optedOut(id)) return; // opted out, never sent
+        noteSpeakerLang(id);      // hint line for their language, if any
         string speaker = llGetDisplayName(id);
         if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
         if (speaker == "") speaker = "Someone";
