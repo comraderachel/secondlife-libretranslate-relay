@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.16.0 (beta). The same version is shown at runtime
+// Version: 0.16.1 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -38,7 +38,7 @@
 //   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "0.16.0";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.16.1";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the other scripts,
 // namespaced into the product's channel range so unrelated
@@ -113,6 +113,7 @@ list    gHintLangs = [];     // distinct nearby viewer languages with a hint lin
 list    gSpkKey = [];        // per-speaker viewer-language cache (bounded)
 list    gSpkLang = [];
 integer SPK_CACHE = 12;
+float   HINT_SWEEP = 30.0;   // seconds between passive hint-language sweeps
 list    gReq = [];           // in-flight HTTP request ids
 list    gWho = [];           // speaker name per in-flight request
 list    gMsg = [];           // original text per in-flight request
@@ -587,11 +588,14 @@ flagStatus(integer status)
     renderStatus();
 }
 
-// Learns the hint languages: a nearby speaker's viewer language
-// earns a translated hint line, checked once per speaker through
-// a bounded cache (no sensor, no timer; the channel-0 listen is
-// already 20m of proximity). English needs no extra line and
-// unsupported languages are ignored.
+// Learns the hint languages: a nearby resident's viewer language
+// earns a translated hint line, checked once per resident through
+// a bounded cache. Arrivals are noticed by the passive sensor
+// sweep and speakers by the channel-0 listen (both 20m, like
+// chat). English needs no extra line, unsupported languages are
+// ignored, and an unreadable language (fresh login, or not
+// shared with objects) is re-asked on later sightings instead of
+// being cached as a permanent "none".
 noteSpeakerLang(key id)
 {
     integer i = llListFindList(gSpkKey, [id]);
@@ -599,11 +603,21 @@ noteSpeakerLang(key id)
     if (i >= 0)
     {
         vl = llList2String(gSpkLang, i);
+        // "none" means the language was not readable when the
+        // resident was first seen: keep asking until it is
+        if (vl != "none") return;
+        vl = llGetAgentLanguage(id);
+        if (vl == "") return;               // still unreadable
+        if (DEBUG) llOwnerSay("[debug] hint lang " +
+            llGetDisplayName(id) + ": " + vl);
+        gSpkLang = llListReplaceList(gSpkLang, [vl], i, i);
     }
     else
     {
         vl = llGetAgentLanguage(id);
         if (vl == "") vl = "none";
+        if (DEBUG) llOwnerSay("[debug] hint lang " +
+            llGetDisplayName(id) + ": " + vl);
         gSpkKey += [id];
         gSpkLang += [vl];
         if (llGetListLength(gSpkKey) > SPK_CACHE)
@@ -989,6 +1003,11 @@ default
             return;
         }
         renderStatus();     // llSetText survives script resets
+        // passive sweep: notice non-English viewers who walk in
+        // without speaking (the sensor's 16-result cap is fine
+        // for a chat audience; the per-resident cache keeps
+        // repeated sweeps cheap)
+        llSensorRepeat("", NULL_KEY, AGENT, 20.0, PI, HINT_SWEEP);
         fetchLanguages();   // refresh TRKEY.langs once per startup
         llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
     }
@@ -1110,6 +1129,15 @@ default
         // along to break unsure-detection ties
         if (v > 0) sendTranslation(speaker, msg, FALSE, llGetAgentLanguage(id), FALSE);
         else if (DEBUG) llOwnerSay("[debug] heuristic skip: " + msg);
+    }
+
+    sensor(integer num)
+    {
+        integer i;
+        for (i = 0; i < num; i++)
+        {
+            noteSpeakerLang(llDetectedKey(i));
+        }
     }
 
     http_response(key id, integer status, list meta, string body)
