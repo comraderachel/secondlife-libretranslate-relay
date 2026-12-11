@@ -36,8 +36,10 @@ When the device cannot translate because something is wrong
 (no server response, a server error, a rejected API key, a
 rate limit, or first-time setup), it shows the problem as
 floating text above the box. When everything works it shows
-no text at all: the status line clears itself on the next
-successful request.
+a small touch hint instead ("Touch for translation options",
+plus that line in nearby speakers' languages when their
+viewers share them); a problem replaces the hint until the
+next successful request brings it back.
 
 =====================================================
 
