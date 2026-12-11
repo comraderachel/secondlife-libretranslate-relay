@@ -1,8 +1,12 @@
 # Changelog
 
-All notable changes to this project are documented in this file. Versions below 1.0.0 are beta: behavior may change between versions as field testing continues.
+All notable changes to this project are documented in this file.
 
 ## Unreleased
+
+## 1.0.0 - 2026-12-11
+
+- **Changed:** First stable release, field-verified through the 0.16.x line: 0.16.0 floating touch hint with reverse health reporting (LM_RSTATUS 731857), 0.16.1 hint languages from walk-ins via the sensor sweep plus the non-sticky language cache, 0.16.2 presence-tracked hint languages, 0.16.3 hint alpha readable over ground textures. No functional changes since 0.16.3; this release drops the beta wording from the script headers.
 
 ## 0.16.0 - 2026-12-10
 
