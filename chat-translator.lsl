@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.16.1 (beta). The same version is shown at runtime
+// Version: 0.16.2 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -38,7 +38,7 @@
 //   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "0.16.1";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.16.2";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the other scripts,
 // namespaced into the product's channel range so unrelated
@@ -588,26 +588,36 @@ flagStatus(integer status)
     renderStatus();
 }
 
-// Learns the hint languages: a nearby resident's viewer language
-// earns a translated hint line, checked once per resident through
-// a bounded cache. Arrivals are noticed by the passive sensor
-// sweep and speakers by the channel-0 listen (both 20m, like
-// chat). English needs no extra line, unsupported languages are
-// ignored, and an unreadable language (fresh login, or not
-// shared with objects) is re-asked on later sightings instead of
-// being cached as a permanent "none".
-noteSpeakerLang(key id)
+// A raw viewer-language answer as a 2-letter code, "" when it
+// earns no hint line: unreadable, English, unsupported by the
+// hint list, or unsupported by the server.
+string qualify(string v)
+{
+    if (v == "" || v == "none") return "";
+    v = llGetSubString(v, 0, 1);
+    if (v == "en") return "";                // "en-us" too
+    if (hintText(v) == "") return "";        // no line for it
+    if (llListFindList(serverLangs(), [v]) < 0) return "";
+    return v;
+}
+
+// Resolves a resident's viewer language through the bounded
+// per-resident cache and returns the qualified code ("" = no
+// hint line). Arrivals are noticed by the passive sensor sweep
+// and speakers by the channel-0 listen (both 20m, like chat).
+// An unreadable language (fresh login, or not shared with
+// objects) is cached as "none" and re-asked on later sightings
+// instead of being permanent.
+string spkLang(key id)
 {
     integer i = llListFindList(gSpkKey, [id]);
     string vl;
     if (i >= 0)
     {
         vl = llList2String(gSpkLang, i);
-        // "none" means the language was not readable when the
-        // resident was first seen: keep asking until it is
-        if (vl != "none") return;
+        if (vl != "none") return qualify(vl);
         vl = llGetAgentLanguage(id);
-        if (vl == "") return;               // still unreadable
+        if (vl == "") return "";             // still unreadable
         if (DEBUG) llOwnerSay("[debug] hint lang " +
             llGetDisplayName(id) + ": " + vl);
         gSpkLang = llListReplaceList(gSpkLang, [vl], i, i);
@@ -626,12 +636,14 @@ noteSpeakerLang(key id)
             gSpkLang = llDeleteSubList(gSpkLang, 0, 0);
         }
     }
-    if (vl == "none") return;
-    vl = llGetSubString(vl, 0, 1);
-    if (vl == "en") return;                         // "en-us" too
+    return qualify(vl);
+}
+
+// Adds a language to the hint if it is new and there is room.
+addHintLang(string vl)
+{
+    if (vl == "") return;
     if (llListFindList(gHintLangs, [vl]) >= 0) return;
-    if (hintText(vl) == "") return;                // no line for it
-    if (llListFindList(serverLangs(), [vl]) < 0) return;
     if (llGetListLength(gHintLangs) >= 2) return;  // keep it short
     gHintLangs += [vl];
     renderStatus();
@@ -1101,7 +1113,7 @@ default
         if (!gOn || gServer == "") return;          // paused or unconfigured
         if (llGetAgentSize(id) == ZERO_VECTOR) return; // objects never
         if (optedOut(id)) return; // opted out, never sent
-        noteSpeakerLang(id);      // hint line for their language, if any
+        addHintLang(spkLang(id)); // hint line for their language, if any
         string speaker = llGetDisplayName(id);
         if (speaker == "" || speaker == "none") speaker = llKey2Name(id);
         if (speaker == "") speaker = "Someone";
@@ -1133,11 +1145,32 @@ default
 
     sensor(integer num)
     {
+        // the sweep is also the janitor: rebuild the hint
+        // languages from who is within range now, so a
+        // departure drops their line within one sweep and an
+        // empty area falls back to the English-only hint (the
+        // sensor reports the closest agents first, so with more
+        // than two languages present the two closest set the
+        // sign; chat still adds a language instantly between
+        // sweeps)
+        list want = [];
         integer i;
         for (i = 0; i < num; i++)
         {
-            noteSpeakerLang(llDetectedKey(i));
+            string vl = spkLang(llDetectedKey(i));
+            if (vl != "" && llListFindList(want, [vl]) < 0)
+                want += [vl];
         }
+        integer w = llGetListLength(want);
+        if (w > 2) w = 2;
+        list keep = [];
+        for (i = 0; i < w; i++)
+        {
+            keep += [llList2String(want, i)];
+        }
+        if (keep == gHintLangs) return;
+        gHintLangs = keep;
+        renderStatus();
     }
 
     http_response(key id, integer status, list meta, string body)
