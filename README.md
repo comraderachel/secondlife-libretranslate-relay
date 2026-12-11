@@ -50,7 +50,7 @@ On/Off, Target (the languages the server actually supports, paged when the list 
 
 Anyone other than the owner who touches the box gets the opt-out dialog instead of the menu: Ignore My Chat means their chat is never translated and never sent to the server; once opted out, the same button reads Listen To My Chat and undoes it. Opt-outs are stored as protected linkset-data entries off the script heap and clear on owner transfer. The dialog and its messages appear in the toucher's language when their viewer shares it and the server supports it: the English wording is machine-translated by the server once per language and cached in protected linkset data, English otherwise.
 
-The object shows floating text when something is wrong (needs setup, no server response, server error, API key rejected, rate limited, deeded to group). A healthy box shows no text at all: the status line clears itself on the next successful request.
+The object shows floating text when something is wrong (needs setup, no server response, server error, API key rejected, rate limited, deeded to group). A healthy box shows a small touch hint instead ("Touch for translation options", plus that line in nearby speakers' languages when their viewers share them); a problem replaces the hint until the next successful request.
 
 ## Reverse listener (optional third script)
 
