@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. Versions below 
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-10
+
+- **Added:** Floating touch hint: a healthy box now shows "Touch for translation options" in low-alpha floating text instead of no text, with the same line in up to two nearby speakers' shared viewer languages (hardcoded translations; the channel-0 listen provides proximity, one language check per speaker through a bounded cache, no sensor). Problems (no response, server error, rejected key, rate limit) replace the hint and the next success restores it, and the reverse listener now reports its own failures to the core over a new link message (LM_RSTATUS 731857) so a stalled reverse side shows in the floating text too.
+- **Changed:** Reverse enrolled-speaker presumption: a line with no other selection signal from a speaker who has enrolled a language is presumed to be in that language, so short remarks (such as "gracias") now reach listeners of other languages instead of being dropped; clearly English lines were already caught by the marker count, and the speaker's own language is skipped to avoid a server echo. The UI script changes are a version bump only.
+
 ## 0.15.0 - 2026-12-05
 
 - **Fixed:** The reverse script still died with a stack-heap collision after 0.14.4. Field readings showed the memory model was far off at these sizes: the UI (33.4KB source) reported 12,462 bytes free and the core (39.6KB) 11,992, so the reverse script at 45KB was over the 64KB cap before any runtime spike. Calibrated model: used = code bytes + 2 x string-literal bytes + 26,400 (predicts the core's reading to within 2 bytes). The reverse script was cut to 33.6KB source (predicted about 11.6KB free, same operating point as the field-proven core): the whole visitor-text localization block was removed (REV_SET, trAll/askI18n/i18nCached/langFor/utf8Bytes, the TRKEY.i18n.rev cache and its http_response branch), the enrollment dialog was removed from it, repairMojibake and the masked debug body were dropped, ENGLISH_MARKERS was trimmed, the queue cap is now QUEUE_MAX 6, BATCH_CHARS 96 and P_BODYMAX 2048.
