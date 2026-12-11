@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 0.15.14 (beta). The same version is shown at the
+// Version: 0.16.0 (beta). The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -47,7 +47,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "0.15.14";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.16.0";   // beta until field-verified; 1.0.0 = first stable
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -55,12 +55,13 @@ integer RDIALOG_CH = -731859;  // language-picker dialog responses
 // Link message numbers shared with the other two scripts,
 // namespaced into the product's channel range. The UI sends
 // LM_RELOAD/LM_ONOFF/LM_DEBUG/LM_ENROLL; the core sends
-// LM_RLIMIT.
+// LM_RLIMIT; this script sends LM_RSTATUS.
 integer LM_RELOAD  = 731850;  // configuration changed: re-read stored state
 integer LM_ONOFF   = 731851;  // "1" = translating, "0" = paused
 integer LM_DEBUG   = 731852;  // "1"/"0"
 integer LM_RLIMIT   = 731855;  // core rate-limit latch: "1" set, "0" clear
 integer LM_ENROLL   = 731856;  // str empty: open picker; else str = code, id = resident
+integer LM_RSTATUS  = 731857;  // to the core: str = problem text, "" = healthy again
 
 // Linkset-data storage slots, written by the UI script (and
 // TRKEY.langs by the core) and only read here.
@@ -446,13 +447,20 @@ scanWords(list words, integer n)
 // spent on words they already read); everything else worth
 // reading goes through and the server's own detection plus
 // the no-op check drop what the markers missed.
-integer selectFor(string lang, list words, integer n)
+integer selectFor(string lang, list words, integer n, string spkL)
 {
     if (lang == "en" && gWHits >= 2) return FALSE;
     if (lang == "ja" && gCCJK) return FALSE;
     if (lang == "ru" && gCCyr) return FALSE;
     if (gCForeign) return TRUE;
     if (gWHits >= 2) return TRUE;
+    // the speaker is enrolled in spkL: a line with no other
+    // signal is presumed to be in that language (clearly
+    // English lines were already caught by the marker count
+    // above), so short remarks still reach listeners of other
+    // languages; the speaker's own language is skipped, the
+    // server would only echo it back
+    if (spkL != "" && lang != spkL) return TRUE;
     return FALSE;
 }
 
@@ -849,13 +857,16 @@ handleResponse(key id, integer status, string body)
             if (DEBUG) llOwnerSay("[reverse debug] rate limited, latching");
             notifyListeners(": server rate limit hit, reverse translation pauses for about a minute.");
         }
+        llMessageLinked(LINK_SET, LM_RSTATUS, "rate limited", "");
         return;
     }
     if (status != 200)
     {
         if (DEBUG) llOwnerSay("[reverse debug] server error " + (string)status);
+        llMessageLinked(LINK_SET, LM_RSTATUS, "server error " + (string)status, "");
         return;
     }
+    llMessageLinked(LINK_SET, LM_RSTATUS, "", "");
     // {"translatedText":["...", ...]}: element order matches
     // the request's q array, and the flat batch list carries
     // name, original text and speaker key per element (3 slots each)
@@ -987,6 +998,7 @@ default
         {
             gOwnLimited = FALSE;
             notifyListeners(": reverse translation resumed.");
+            llMessageLinked(LINK_SET, LM_RSTATUS, "", "");
         }
         flushDue();
         if (gTick >= SWEEP_TICKS)
@@ -1057,8 +1069,12 @@ default
         scanWords(words, n);
         // speaker activity bookkeeping
         integer si = llListFindList(gLKey, [id]);
+        string spkL = "";
         if (si >= 0)
+        {
             gLLast = llListReplaceList(gLLast, [llGetUnixTime()], si, si);
+            spkL = llList2String(gLLang, si);
+        }
         // queue once per distinct enrolled language that wants it
         list langs = [];
         integer li;
@@ -1073,7 +1089,7 @@ default
         for (di = 0; di < dn; di++)
         {
             string l = llList2String(langs, di);
-            if (selectFor(l, words, n) && llGetListLength(gQLang) < QUEUE_MAX)
+            if (selectFor(l, words, n, spkL) && llGetListLength(gQLang) < QUEUE_MAX)
             {
                 gQLang += [l];
                 gQName += [speaker];
