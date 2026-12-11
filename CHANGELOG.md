@@ -18,6 +18,10 @@ All notable changes to this project are documented in this file. Versions below 
 
 - **Changed:** The touch hint now tracks presence: each 30-second sensor sweep rebuilds the hint languages from the residents it finds within range, so a departure drops their translated line within one sweep and an empty area falls back to the English-only hint (with more than two languages present, the two closest set the sign; chat still adds a language instantly between sweeps). Language resolution moved into a shared helper that qualifies a viewer language against the hint list and the server's language list.
 
+### 0.16.3 - 2026-12-11
+
+- **Changed:** The healthy-box touch hint renders at alpha 0.85 instead of 0.55; the lower value washed out against mid-tone ground textures (gravel at Luskwood). Still calmer than the full-alpha error text.
+
 ## 0.15.0 - 2026-12-05
 
 - **Fixed:** The reverse script still died with a stack-heap collision after 0.14.4. Field readings showed the memory model was far off at these sizes: the UI (33.4KB source) reported 12,462 bytes free and the core (39.6KB) 11,992, so the reverse script at 45KB was over the 64KB cap before any runtime spike. Calibrated model: used = code bytes + 2 x string-literal bytes + 26,400 (predicts the core's reading to within 2 bytes). The reverse script was cut to 33.6KB source (predicted about 11.6KB free, same operating point as the field-proven core): the whole visitor-text localization block was removed (REV_SET, trAll/askI18n/i18nCached/langFor/utf8Bytes, the TRKEY.i18n.rev cache and its http_response branch), the enrollment dialog was removed from it, repairMojibake and the masked debug body were dropped, ENGLISH_MARKERS was trimmed, the queue cap is now QUEUE_MAX 6, BATCH_CHARS 96 and P_BODYMAX 2048.
