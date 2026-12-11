@@ -108,7 +108,7 @@ The storage password (STORE_PASS, default "ol-tr-v1") is only a placeholder. Eve
 
 ## Versioning
 
-Versions below 1.0.0 are beta: the feature set is complete but individual behaviors may still change as field testing continues. 1.0.0 will mark the first stable release.
+1.0.0 is the first stable release. Behavior changes only with a version bump.
 All scripts carry the same VERSION constant, shown in the touch menu and in the startup messages. Compare a deployed object's version against this repository before updating it: the commit history tracks line-by-line changes to the script files, so replacing the scripts inside an existing object is the update path (rezzed objects keep their stored server and key; the notecard name does not change between versions). Since 0.10.0 the product needs the core and UI scripts in the prim; since 0.12.0 the optional reverse listener script can be added the same way, and it picks up the stored configuration by itself.
 
 ## License
