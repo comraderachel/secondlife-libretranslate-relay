@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 0.16.2 (beta). The same version is shown at runtime
+// Version: 0.16.3 (beta). The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -38,7 +38,7 @@
 //   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "0.16.2";   // beta until field-verified; 1.0.0 = first stable
+string VERSION  = "0.16.3";   // beta until field-verified; 1.0.0 = first stable
 
 // Link message numbers shared with the other scripts,
 // namespaced into the product's channel range so unrelated
@@ -527,8 +527,10 @@ showStatus(string msg, vector color)
 
 // Builds the line for the current state: an error wins over the
 // hint; a healthy box shows the hint plus up to two translated
-// lines, low-alpha so it reads as ambient signage (one call
-// colors the whole text at once).
+// lines. White at 0.85 stays calmer than the full-alpha error
+// text but reads over mid-tone ground textures (0.55 washed
+// out against gravel in the field). One call colors the whole
+// text at once.
 renderStatus()
 {
     if (gCoreErr != "")
@@ -550,7 +552,7 @@ renderStatus()
     }
     if (t == gStatus) return;
     gStatus = t;
-    llSetText(t, <1.0, 1.0, 1.0>, 0.55);
+    llSetText(t, <1.0, 1.0, 1.0>, 0.85);
 }
 
 // One place that maps an HTTP status to the floating line:
