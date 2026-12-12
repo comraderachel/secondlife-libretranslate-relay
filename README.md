@@ -117,3 +117,5 @@ All scripts carry the same VERSION constant, shown in the touch menu and in the 
 - Help notecard text (help-notecard.txt): CC BY 4.0, see NOTECARD-LICENSE.txt.
 
 Questions or feedback: contact rachel.possum in world.
+
+Most of this code was written by an AI coding assistant (Vibe, built by Mistral AI) using Mistral Large and GLM models; comraderachel directed the design, review, and field testing.
