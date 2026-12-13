@@ -4,7 +4,12 @@
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
-// Open source, GPL-3.0 (see LICENSE in the repository).
+// Open source, MPL-2.0 (see LICENSE in the repository).
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// The script is MPL-2.0 and must remain full permission and
+// source-visible if you redistribute it.
 //
 // Third script of the product. The core translates nearby
 // foreign chat into the box's public target language; this

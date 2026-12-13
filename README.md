@@ -12,11 +12,11 @@ The product is three scripts in one prim: chat-translator.lsl is the translation
 
 | File | Purpose | License |
 |---|---|---|
-| chat-translator.lsl | Translation core script (listen, heuristics, server requests) | GPL-3.0 |
-| chat-translator-ui.lsl | Owner interface script (menus, setup wizard, opt-out dialogs) | GPL-3.0 |
-| chat-translator-reverse.lsl | Reverse listener script (enrolled residents get chat in their language) | GPL-3.0 |
+| chat-translator.lsl | Translation core script (listen, heuristics, server requests) | MPL-2.0 |
+| chat-translator-ui.lsl | Owner interface script (menus, setup wizard, opt-out dialogs) | MPL-2.0 |
+| chat-translator-reverse.lsl | Reverse listener script (enrolled residents get chat in their language) | MPL-2.0 |
 | help-notecard.txt | Text for the in-world help notecard | CC BY 4.0 |
-| LICENSE | GPL-3.0 full text (the code) | |
+| LICENSE | MPL-2.0 full text (the code) | |
 | NOTECARD-LICENSE.txt | CC BY 4.0 full text (the notecard) | |
 
 ## Set up in Second Life
@@ -100,7 +100,7 @@ Dynamic target-language discovery (0.11.0) and per-recipient language targeting 
 
 ## Branding
 
-Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Opossum Labs. If you build your own product from these scripts, do not use the Opossum Labs name, branding, or product naming: rename your object (the scripts use the object's own name) and ship your own Translator Help notecard. The GPL-3.0 license lets you use, modify, and distribute the code; CC BY 4.0 lets you reuse the guide text with attribution.
+Opossum Labs and the Opossum Labs Chat Translator name and branding belong to Opossum Labs. If you build your own product from these scripts, do not use the Opossum Labs name, branding, or product naming: rename your object (the scripts use the object's own name) and ship your own Translator Help notecard. The MPL-2.0 license lets you use, modify, and distribute the code; CC BY 4.0 lets you reuse the guide text with attribution.
 
 ## Security note
 
@@ -113,7 +113,9 @@ All scripts carry the same VERSION constant, shown in the touch menu and in the 
 
 ## License
 
-- Code (chat-translator.lsl, chat-translator-ui.lsl and chat-translator-reverse.lsl): GPL-3.0, see LICENSE.
+- Code (chat-translator.lsl, chat-translator-ui.lsl and chat-translator-reverse.lsl): MPL-2.0, see LICENSE. Each script
+is MPL-2.0 and must remain full permission and source-visible if you
+redistribute it.
 - Help notecard text (help-notecard.txt): CC BY 4.0, see NOTECARD-LICENSE.txt.
 
 Questions or feedback: contact rachel.possum in world.
