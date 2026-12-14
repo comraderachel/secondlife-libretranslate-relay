@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file.
 
 - **Changed:** First stable release, field-verified through the 0.16.x line: 0.16.0 floating touch hint with reverse health reporting (LM_RSTATUS 731857), 0.16.1 hint languages from walk-ins via the sensor sweep plus the non-sticky language cache, 0.16.2 presence-tracked hint languages, 0.16.3 hint alpha readable over ground textures. No functional changes since 0.16.3; this release drops the beta wording from the script headers.
 
+### 1.0.1 - 2026-12-13
+
+- **Added:** Debug narration for the touch-hint sweep: each 30-second sensor pass logs how many agents it found and every hint-language change (including the return to English-only), so a silent hint in the field can be attributed to its cause: no sweep lines at all means the deployed core predates the sensor, a sweep line with no language means the viewer language was not readable, and a language line without the text changing means a render problem.
+
 ## 0.16.0 - 2026-12-10
 
 - **Added:** Floating touch hint: a healthy box now shows "Touch for translation options" in low-alpha floating text instead of no text, with the same line in up to two nearby speakers' shared viewer languages (hardcoded translations; the channel-0 listen provides proximity, one language check per speaker through a bounded cache, no sensor). Problems (no response, server error, rejected key, rate limit) replace the hint and the next success restores it, and the reverse listener now reports its own failures to the core over a new link message (LM_RSTATUS 731857) so a stalled reverse side shows in the floating text too.
