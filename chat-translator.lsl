@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 1.0.0. The same version is shown at runtime
+// Version: 1.0.1. The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -43,7 +43,7 @@
 //   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "1.0.0";    // first stable release
+string VERSION  = "1.0.1";    // stable release
 
 // Link message numbers shared with the other scripts,
 // namespaced into the product's channel range so unrelated
@@ -1160,6 +1160,8 @@ default
         // than two languages present the two closest set the
         // sign; chat still adds a language instantly between
         // sweeps)
+        if (DEBUG) llOwnerSay("[debug] sweep: " + (string)num +
+            " agent(s) in range");
         list want = [];
         integer i;
         for (i = 0; i < num; i++)
@@ -1176,6 +1178,12 @@ default
             keep += [llList2String(want, i)];
         }
         if (keep == gHintLangs) return;
+        if (DEBUG)
+        {
+            string dl = llDumpList2String(keep, ",");
+            if (dl == "") dl = "(english only)";
+            llOwnerSay("[debug] hint langs now: " + dl);
+        }
         gHintLangs = keep;
         renderStatus();
     }
