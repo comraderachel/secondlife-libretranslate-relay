@@ -12,6 +12,11 @@ All notable changes to this project are documented in this file.
 
 - **Added:** Debug narration for the touch-hint sweep: each 30-second sensor pass logs how many agents it found and every hint-language change (including the return to English-only), so a silent hint in the field can be attributed to its cause: no sweep lines at all means the deployed core predates the sensor, a sweep line with no language means the viewer language was not readable, and a language line without the text changing means a render problem.
 
+### 1.0.2 - 2026-12-23
+
+- **Fixed:** First-time setup now starts the passive hint sensor and language discovery when configuration completes through LM_RELOAD, without requiring a manual reset. Configured startup is shared with normal startup, the sensor starts only once per script lifetime, and language lists are refetched when the server URL changes. A language response from a previous server is discarded instead of overwriting the current server's list.
+- **Fixed:** Empty sensor scans now clear translated hint lines and restore the English-only floating text through a no_sensor handler. The UI and reverse scripts are version-bump only; reverse memory behavior is unchanged.
+
 ## 0.16.0 - 2026-12-10
 
 - **Added:** Floating touch hint: a healthy box now shows "Touch for translation options" in low-alpha floating text instead of no text, with the same line in up to two nearby speakers' shared viewer languages (hardcoded translations; the channel-0 listen provides proximity, one language check per speaker through a bounded cache, no sensor). Problems (no response, server error, rejected key, rate limit) replace the hint and the next success restores it, and the reverse listener now reports its own failures to the core over a new link message (LM_RSTATUS 731857) so a stalled reverse side shows in the floating text too.
@@ -215,3 +220,4 @@ Initial public beta, distilled from six live field-test sessions in a working ve
 ### 0.9.9 - 2026-12-04
 
 - **Fixed:** Continued Stack-Heap Collision relief after 0.9.8 proved insufficient in the field. The string table went on a diet: debug, status, test, setup and error messages were reworded tersely with the same information (e.g. "[debug] unsure detection (...), retrying with source" became "[debug] unsure (...), retry src"), the word-split separator list is defined once instead of three identical copies, floating status strings were shortened ("Rate limited", "No response", "Deeded: disabled"), and the rare bad-response-body status state was dropped in favor of the existing owner notice. No behavioral changes.
+
