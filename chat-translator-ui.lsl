@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 1.0.1. The same version is shown at runtime
+// Version: 1.0.2. The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -39,7 +39,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "1.0.1";    // stable release
+string VERSION  = "1.0.2";    // stable release
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -1055,3 +1055,4 @@ default
         }
     }
 }
+
