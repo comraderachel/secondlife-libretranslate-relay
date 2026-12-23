@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 1.0.1. The same version is shown at runtime
+// Version: 1.0.2. The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -43,7 +43,7 @@
 //   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "1.0.1";    // stable release
+string VERSION  = "1.0.2";    // stable release
 
 // Link message numbers shared with the other scripts,
 // namespaced into the product's channel range so unrelated
@@ -128,6 +128,8 @@ integer F_RETRY = 2;         // already rerolled once
 integer F_TEST  = 4;         // test mode
 list    gLangs = [];          // codes the server actually supports
 key     gLangReq = NULL_KEY;  // in-flight /languages discovery request
+string  gLangServer = "";     // server whose language request is in flight or answered
+integer gHintSensorStarted = FALSE;  // passive hint sweep lifecycle guard
 
 // One hit from this list means "already English" when the
 // target language is English. Single most common words only.
@@ -199,7 +201,7 @@ buildLangs()
 // rate-limit-exempt, so nothing secret travels and the request
 // never counts against the key's budget. The result is parsed
 // in handleResponse and stored under TRKEY.langs; on any
-// failure the hardcoded fallback quietly stays in force.
+// failure the existing language list quietly stays in force.
 fetchLanguages()
 {
     if (gServer == "" || gLangReq != NULL_KEY) return;
@@ -697,6 +699,32 @@ loadConfig()
     if (llListFindList(serverLangs(), [gTarget]) < 0) gTarget = "en";
 }
 
+// Starts the configured hint services from normal startup and from
+// LM_RELOAD. The UI finishes first-time setup with LM_RELOAD, so this
+// must not live only in state_entry. The sensor starts once per script
+// lifetime; language discovery runs for a new URL or after a failure.
+startConfigured()
+{
+    string done = llLinksetDataReadProtected(STORE_DONE, STORE_PASS);
+    if (done != "1" || gServer == "") return;
+    renderStatus();
+    if (!gHintSensorStarted)
+    {
+        // Passive sweep: notice non-English viewers who walk in without
+        // speaking. The 16-result cap is fine for a chat audience, and
+        // the per-resident cache keeps repeated sweeps cheap.
+        llSensorRepeat("", NULL_KEY, AGENT, 20.0, PI, HINT_SWEEP);
+        gHintSensorStarted = TRUE;
+    }
+    if (gLangServer != gServer && gLangReq == NULL_KEY)
+    {
+        fetchLanguages();
+        // A throttled request returns NULL_KEY and leaves the previous
+        // marker in place so a later reload can retry.
+        if (gLangReq != NULL_KEY) gLangServer = gServer;
+    }
+}
+
 // ---------- server ----------
 
 // debug view of a request body, with the API key masked out so
@@ -808,7 +836,19 @@ handleResponse(key id, integer status, string body)
     if (id == gLangReq)
     {
         gLangReq = NULL_KEY;
-        if (status != 200) return;      // keep the hardcoded fallback
+        if (gLangServer != gServer)
+        {
+            // The URL changed while this request was in flight. Discard
+            // the stale list and fetch from the current server instead.
+            startConfigured();
+            return;
+        }
+        if (status != 200)
+        {
+            // Keep the existing list and let a later reload retry.
+            gLangServer = "";
+            return;
+        }
         string pairs = "";
         integer done = FALSE;
         integer i;
@@ -1021,13 +1061,7 @@ default
             showStatus("Needs setup", <1.0, 1.0, 0.0>);
             return;
         }
-        renderStatus();     // llSetText survives script resets
-        // passive sweep: notice non-English viewers who walk in
-        // without speaking (the sensor's 16-result cap is fine
-        // for a chat audience; the per-resident cache keeps
-        // repeated sweeps cheap)
-        llSensorRepeat("", NULL_KEY, AGENT, 20.0, PI, HINT_SWEEP);
-        fetchLanguages();   // refresh TRKEY.langs once per startup
+        startConfigured();  // llSetText survives script resets
         llOwnerSay(llGetObjectName() + " v" + VERSION + " ready. Touch me for options.");
     }
 
@@ -1082,6 +1116,7 @@ default
         if (num == LM_RELOAD)
         {
             loadConfig();
+            startConfigured();
             return;
         }
         if (num == LM_ONOFF)
@@ -1152,10 +1187,9 @@ default
 
     sensor(integer num)
     {
-        // the sweep is also the janitor: rebuild the hint
-        // languages from who is within range now, so a
-        // departure drops their line within one sweep and an
-        // empty area falls back to the English-only hint (the
+        // Rebuild the hint languages from the residents found in
+        // this sweep, so a departure drops their line within one
+        // sweep. no_sensor handles the empty-area fallback (the
         // sensor reports the closest agents first, so with more
         // than two languages present the two closest set the
         // sign; chat still adds a language instantly between
@@ -1188,8 +1222,18 @@ default
         renderStatus();
     }
 
+    no_sensor()
+    {
+        if (DEBUG) llOwnerSay("[debug] sweep: 0 agent(s) in range");
+        if (gHintLangs == []) return;
+        if (DEBUG) llOwnerSay("[debug] hint langs now: (english only)");
+        gHintLangs = [];
+        renderStatus();
+    }
+
     http_response(key id, integer status, list meta, string body)
     {
         handleResponse(id, status, body);
     }
 }
+
