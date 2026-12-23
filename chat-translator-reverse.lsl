@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (reverse listener)
-// Version: 1.0.1. The same version is shown at the
+// Version: 1.0.2. The same version is shown at the
 // startup message; compare it with the repository before
 // updating a deployed copy.
 //
@@ -52,7 +52,7 @@
 // reverse translation pauses and resumes.
 // ============================================================
 
-string VERSION  = "1.0.1";    // stable release
+string VERSION  = "1.0.2";    // stable release
 
 integer ENROLL_CH  = -731858;  // enrollment commands: /731858 <language>
 integer RDIALOG_CH = -731859;  // language-picker dialog responses
@@ -1109,3 +1109,4 @@ default
         handleResponse(id, status, body);
     }
 }
+
