@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (owner interface)
-// Version: 1.0.2. The same version is shown at runtime
+// Version: 1.0.3. The same version is shown at runtime
 // in the touch menu; compare it with the repository before
 // updating a deployed copy.
 //
@@ -39,7 +39,7 @@
 //   loads. English is the base and always the fallback.
 // ============================================================
 
-string VERSION  = "1.0.2";    // stable release
+string VERSION  = "1.0.3";    // stable release
 string VERSION_URL = "https://raw.githubusercontent.com/comraderachel/secondlife-libretranslate-relay/main/VERSION";
 string HELP_CARD = "Translator Help";
 
@@ -648,7 +648,7 @@ mainMenu()
         "\nVersion: " + VERSION +
         llList2String(["", "\nUpdate available: " + gVerNew], gVerNew != "") +
         "\n\nTranslating: nearby residents' local chat.",
-        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Update", "Clear Key", "Help"], MENU_CH);
+        ["On/Off", "Target", "Set Key", "Server", "Limits", "Debug", "Test", "Update", "Help"], MENU_CH);
 }
 
 // Universal dialog pager (the reverse script carries an identical
@@ -870,7 +870,7 @@ default
             string k = llStringTrim(msg, STRING_TRIM);
             if (k == "" || llToLower(k) == "none")
             {
-                // keyless operation: some self-hosted servers need no key
+                // Blank/none is the menu's key-clearing path; some servers need no key.
                 llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
                 gKey = "";
                 llLinksetDataWriteProtected(STORE_DONE, "1", STORE_PASS);
@@ -963,13 +963,6 @@ default
                 sendCore(LM_ONOFF, llList2String(["0", "1"], gOn), NULL_KEY);
                 if (gOn) llOwnerSay("Translating enabled.");
                 else llOwnerSay("Translating paused.");
-            }
-            else if (msg == "Clear Key")
-            {
-                llLinksetDataDeleteProtected(STORE_KEY, STORE_PASS);
-                gKey = "";
-                sendCore(LM_RELOAD, "", NULL_KEY);
-                llOwnerSay("API key cleared. Touch > Set Key.");
             }
             else if (msg == "Debug")
             {
