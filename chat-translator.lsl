@@ -1,6 +1,6 @@
 // ============================================================
 // Opossum Labs - Local Chat Translator (translation core)
-// Version: 1.0.2. The same version is shown at runtime
+// Version: 1.0.3. The same version is shown at runtime
 // in the touch menu and the startup message; compare it with
 // the repository before updating a deployed copy.
 //
@@ -43,7 +43,7 @@
 //   in nearby speakers' shared languages).
 // ============================================================
 
-string VERSION  = "1.0.2";    // stable release
+string VERSION  = "1.0.3";    // stable release
 
 // Link message numbers shared with the other scripts,
 // namespaced into the product's channel range so unrelated
@@ -325,6 +325,9 @@ string repairMojibake(string s)
 integer needsTranslation(string msg, key id)
 {
     msg = llStringTrim(llToLower(msg), STRING_TRIM);
+    // Skip the whole line for :// or www.; translation can corrupt URL punctuation.
+    if (llSubStringIndex(msg, "://") >= 0 ||
+        llSubStringIndex(msg, "www.") >= 0) return 0;
     integer len = llStringLength(msg);
     // universal replies post publicly even though they are lone
     // (and often two-letter) words
