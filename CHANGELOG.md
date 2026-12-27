@@ -17,6 +17,11 @@ All notable changes to this project are documented in this file.
 - **Fixed:** First-time setup now starts the passive hint sensor and language discovery when configuration completes through LM_RELOAD, without requiring a manual reset. Configured startup is shared with normal startup, the sensor starts only once per script lifetime, and language lists are refetched when the server URL changes. A language response from a previous server is discarded instead of overwriting the current server's list.
 - **Fixed:** Empty sensor scans now clear translated hint lines and restore the English-only floating text through a no_sensor handler. The UI and reverse scripts are version-bump only; reverse memory behavior is unchanged.
 
+### 1.0.3 - 2026-12-27
+
+- **Fixed:** Core and reverse now skip the whole chat line when its lowercased text contains `://` or `www.`, before translation requests or reverse queueing. This prevents LibreTranslate from rewriting URL punctuation, as seen when a Bluesky link returned with spaces around every slash. The original chat remains untouched; accompanying text on the same line is not translated. Bare domains without `://` or `www.` are not detected. Reverse speaker-activity bookkeeping still runs before the skip.
+- **Changed:** The owner's main menu no longer has a separate Clear Key button or handler. Submitting Set Key with blank input or `none` is the menu's key-clearing path: it deletes the stored API key, clears the UI's key state, marks setup complete, reloads the core, and tests the server.
+
 ## 0.16.0 - 2026-12-10
 
 - **Added:** Floating touch hint: a healthy box now shows "Touch for translation options" in low-alpha floating text instead of no text, with the same line in up to two nearby speakers' shared viewer languages (hardcoded translations; the channel-0 listen provides proximity, one language check per speaker through a bounded cache, no sensor). Problems (no response, server error, rejected key, rate limit) replace the hint and the next success restores it, and the reverse listener now reports its own failures to the core over a new link message (LM_RSTATUS 731857) so a stalled reverse side shows in the floating text too.
